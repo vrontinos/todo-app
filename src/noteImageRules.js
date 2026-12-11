@@ -1,5 +1,7 @@
 export const NOTE_IMAGE_BUCKET = 'task-note-images'
 export const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+export const NOTE_IMAGE_MAX_COUNT = 20
+export const NOTE_IMAGE_MAX_DIMENSION = 1600
 
 const extensions = {
   'image/jpeg': 'jpg',
@@ -23,4 +25,11 @@ export function createNoteImagePath(taskId, file, uuid = crypto.randomUUID()) {
   if (error) throw new Error(error)
   if (!/^\d+$/.test(String(taskId))) throw new Error('Μη έγκυρη εργασία.')
   return `${taskId}/${uuid}.${extensions[file.type]}`
+}
+
+export function getNoteImagePaths(note) {
+  return [
+    ...(note?.image_path ? [note.image_path] : []),
+    ...(Array.isArray(note?.image_paths) ? note.image_paths : []),
+  ]
 }

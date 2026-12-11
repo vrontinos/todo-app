@@ -25,6 +25,9 @@ export default defineConfig({
     !isTauriBuild &&
       VitePWA({
         registerType: 'autoUpdate',
+        // HEIC decoding loads only when a user selects one; avoid downloading
+        // its large decoder for everyone during service worker installation.
+        workbox: { globIgnores: ['**/heic-to-*.js'] },
         manifest: {
           name: 'To Do Vrontinos',
           short_name: 'To Do',

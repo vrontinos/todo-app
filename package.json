@@ -1,7 +1,7 @@
 {
   "name": "my-app",
   "private": true,
-  "version": "1.0.113",
+  "version": "1.0.114",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -26,6 +26,7 @@
     "@tauri-apps/plugin-fs": "^2.5.0",
     "@tauri-apps/plugin-process": "^2.3.1",
     "@tauri-apps/plugin-updater": "^2.10.1",
+    "heic-to": "^1.6.7",
     "html-to-image": "^1.11.13",
     "jsbarcode": "^3.12.3",
     "react": "^19.2.4",
