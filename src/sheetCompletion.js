@@ -3,7 +3,7 @@ export const RETURN_SHEET_ROLES = ['returns', 'service']
 export function getMissingCompletionStaff(task) {
   const missing = []
   if (!String(task.sheet_contact || '').trim()) missing.push('Ποιος μίλησε')
-  if (!String(task.sheet_completed_by || '').trim()) missing.push('Ποιος ολοκλήρωσε')
+  if (!String(task.sheet_completed_by || '').trim()) missing.push('Ποιος παρέλαβε')
   return missing
 }
 

@@ -27,6 +27,10 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   const service = workbook.addWorksheet('Service')
   service.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια'])
   assert.deepEqual(parseSheetWorksheet(service), [])
+  const withReceiver = workbook.addWorksheet('Με παραλήπτη')
+  withReceiver.addRow(['Ημερομηνία', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία', 'Ενέργεια', 'Ποιος Παρέλαβε'])
+  withReceiver.addRow(['05/12/26', 'R-125', 'Δοκιμή', 'ΕΙΡΗΝΗ', 'Επιστροφή', 'Παραλαβή', 'ΧΑΡΙΝΟΣ'])
+  assert.equal(parseSheetWorksheet(withReceiver)[0].sheet_completed_by, 'ΧΑΡΙΝΟΣ')
   returns.getRow(2).getCell(7).value = 'Κρυφό περιεχόμενο'
   assert.throws(() => parseSheetWorksheet(returns), /Μετέφερέ τες στις σημειώσεις/)
 })

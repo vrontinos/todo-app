@@ -18,10 +18,12 @@ import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
 import { groupSheetStaff, normalizeSheetContactName } from './sheetSort'
 import { getLocalSheetDate, getMissingCompletionStaff, getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
+import { clampUiScale, stepUiScale } from './uiZoom'
 import './App.css'
 
 import { isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { checkForUpdates } from './tauriUpdates'
 import JsBarcode from "jsbarcode";
 
@@ -1309,12 +1311,12 @@ useEffect(() => {
 
 // UI ZOOM (desktop only)
 const [uiScale, setUiScale] = useState(() => {
-  const saved = localStorage.getItem('ui-scale')
-  return saved ? parseFloat(saved) : 1
+  return clampUiScale(localStorage.getItem('ui-scale') || 1)
 })
+const lastWheelZoomAtRef = useRef(-Infinity)
 
-const zoomIn = () => setUiScale((s) => Math.min(s + 0.1, 1.6))
-const zoomOut = () => setUiScale((s) => Math.max(s - 0.1, 0.7))
+const zoomIn = () => setUiScale((s) => stepUiScale(s, 1))
+const zoomOut = () => setUiScale((s) => stepUiScale(s, -1))
 const zoomReset = () => setUiScale(1)
 
 const [mobileDirection, setMobileDirection] = useState('forward')
@@ -1535,9 +1537,30 @@ useEffect(() => {
 const isAdminLogsUser = session?.user?.email?.toLowerCase() === ADMIN_LOGS_EMAIL
 
 useEffect(() => {
-  document.documentElement.style.setProperty('--ui-scale', uiScale)
+  document.documentElement.style.setProperty('--ui-scale', isTauri() ? 1 : uiScale)
   localStorage.setItem('ui-scale', uiScale)
+  if (isTauri()) {
+    getCurrentWebview().setZoom(uiScale).catch((error) => {
+      console.error('Αποτυχία αλλαγής zoom:', error)
+    })
+  }
 }, [uiScale])
+
+useEffect(() => {
+  if (!isTauri()) return
+
+  function handleCtrlWheel(event) {
+    if (!event.ctrlKey || event.deltaY === 0) return
+    event.preventDefault()
+    const now = performance.now()
+    if (now - lastWheelZoomAtRef.current < 80) return
+    lastWheelZoomAtRef.current = now
+    setUiScale((scale) => stepUiScale(scale, event.deltaY < 0 ? 1 : -1))
+  }
+
+  window.addEventListener('wheel', handleCtrlWheel, { passive: false, capture: true })
+  return () => window.removeEventListener('wheel', handleCtrlWheel, true)
+}, [])
 
 useEffect(() => {
   setIsUserMenuOpen(false)
@@ -6642,7 +6665,7 @@ async function handleCompleteSelectedTasks() {
     && getMissingCompletionStaff(task).length > 0
   )
   if (missingReturnStaff.length) {
-    window.alert(`Συμπλήρωσε «Ποιος μίλησε» και «Ποιος ολοκλήρωσε» στις ${missingReturnStaff.length} γραμμές πριν από τη μαζική ολοκλήρωση.`)
+    window.alert(`Συμπλήρωσε «Ποιος μίλησε» και «Ποιος παρέλαβε» στις ${missingReturnStaff.length} γραμμές πριν από τη μαζική ολοκλήρωση.`)
     return
   }
 
