@@ -18,6 +18,7 @@ import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
 import { groupSheetStaff, normalizeSheetContactName } from './sheetSort'
 import { getLocalSheetDate, getMissingCompletionStaff, getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
+import { buildSheetExportWorkbook, getSheetExportLists } from './sheetExport'
 import { clampUiScale, stepUiScale } from './uiZoom'
 import './App.css'
 
@@ -790,6 +791,8 @@ function SwipeableNoteItem({
                 onCommitInlineEdit(note.id)
               }
               if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
                 onCancelInlineEdit(note.id, '')
               }
             }}
@@ -1427,12 +1430,6 @@ const [mobileDirection, setMobileDirection] = useState('forward')
     return () => urls.forEach((url) => URL.revokeObjectURL(url))
   }, [pendingNoteImages])
 
-  useEffect(() => {
-    if (!openNoteImageUrl) return undefined
-    const closeOnEscape = (event) => { if (event.key === 'Escape') setOpenNoteImageUrl('') }
-    document.addEventListener('keydown', closeOnEscape)
-    return () => document.removeEventListener('keydown', closeOnEscape)
-  }, [openNoteImageUrl])
   const [lastEditorEmail, setLastEditorEmail] = useState('')
   const [skroutzOrderInfo, setSkroutzOrderInfo] = useState(null)
   const [isAdminLogsOpen, setIsAdminLogsOpen] = useState(false)
@@ -3523,6 +3520,17 @@ const syncText = useMemo(() => {
           return
         }
 
+        if (openNoteImageUrl) {
+          setOpenNoteImageUrl('')
+          return
+        }
+
+        if (activeTask) {
+          setActiveTask(null)
+          setTaskNotes([])
+          setNotesLoading(false)
+        }
+
         setSelectedTasks([])
         setSelectionAnchorId(null)
         setSelectedLists([])
@@ -3659,6 +3667,7 @@ const syncText = useMemo(() => {
     isResizingDetails,
     visibleTasks,
     shareModalList,
+    openNoteImageUrl,
   ])
 
   async function fetchLists(updateStatus = true) {
@@ -5869,6 +5878,69 @@ await saveTaskPositions(reorderedTasks)
       await fetchAllTasks(false)
       throw new Error(`Η εισαγωγή σταμάτησε μετά από ${imported} γραμμές. Έλεγξε τη λίστα και δοκίμασε ξανά.`)
     }
+  }
+
+  async function handleExportSheetWorkbook() {
+    if (!selectedList || !isSheetList || isOffline) throw new Error('Η εξαγωγή χρειάζεται σύνδεση.')
+    const exportLists = getSheetExportLists(lists, selectedList.owner_user_id)
+    const pending = await Promise.allSettled([...sheetSaveQueuesRef.current.values()])
+    if (pending.some((result) => result.status === 'rejected')) {
+      throw new Error('Κάποια αλλαγή δεν αποθηκεύτηκε. Δοκίμασε ξανά μετά τον συγχρονισμό.')
+    }
+
+    const listIds = exportLists.map((list) => list.id)
+    const rows = []
+    let lastId = 0
+    while (true) {
+      const { data, error } = await supabase.from('tasks')
+        .select('id,list_id,sheet_origin_list_id,created_at,sheet_date,sheet_customer_code,sheet_customer_name,sheet_contact,sheet_reason,sheet_action,sheet_completed_by,sheet_row_color,completed')
+        .in('list_id', listIds).gt('id', lastId).order('id').limit(500)
+      if (error) {
+        console.error('Σφάλμα ανάγνωσης λιστών Excel:', error)
+        throw new Error('Δεν διαβάστηκαν όλες οι γραμμές. Δοκίμασε ξανά.')
+      }
+      rows.push(...(data || []))
+      if (!data?.length || data.length < 500) break
+      lastId = data[data.length - 1].id
+    }
+
+    const notes = []
+    for (let start = 0; start < rows.length; start += 100) {
+      const taskIds = rows.slice(start, start + 100).map((task) => task.id)
+      let lastNoteId = 0
+      while (true) {
+        const { data, error } = await supabase.from('task_notes')
+          .select('id,task_id,content,image_path,image_paths')
+          .in('task_id', taskIds).gt('id', lastNoteId).order('id').limit(500)
+        if (error) {
+          console.error('Σφάλμα ανάγνωσης σημειώσεων Excel:', error)
+          throw new Error('Δεν διαβάστηκαν όλες οι σημειώσεις. Δοκίμασε ξανά.')
+        }
+        notes.push(...(data || []))
+        if (!data?.length || data.length < 500) break
+        lastNoteId = data[data.length - 1].id
+      }
+    }
+
+    const workbook = await buildSheetExportWorkbook(exportLists, rows, notes)
+    const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+    const fileName = `epistrofes-${getLocalSheetDate()}.xlsx`
+    if (isDesktopApp()) {
+      const filePath = await save({ defaultPath: fileName,
+        filters: [{ name: 'Excel', extensions: ['xlsx'] }] })
+      if (filePath) await writeFile(filePath, bytes)
+      return
+    }
+    const url = URL.createObjectURL(new Blob([bytes], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
   async function handleTaskPaste(event) {
@@ -9026,6 +9098,7 @@ style={
     onAdd={handleAddSheetRow}
     onSave={handleSaveSheetField}
     onImport={handleImportSheetRows}
+    onExport={handleExportSheetWorkbook}
     onCreateContact={handleCreateSheetContact}
     onRefreshContacts={() => fetchSheetContacts(selectedList.owner_user_id)}
     onOpen={(task) => handleTaskClick(task, { shiftKey: false, ctrlKey: false, metaKey: false })}
@@ -9183,7 +9256,7 @@ style={
     onMouseDown={(e) => e.stopPropagation()}
     onTouchStart={(e) => e.stopPropagation()}
     onClick={(e) => e.stopPropagation()}
-    onKeyDown={(e) => e.stopPropagation()}
+    onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation() }}
     onContextMenu={(e) => e.stopPropagation()}
     onFocus={(e) => autoResizeTextarea(e.target)}
     ref={(el) => { if (el) autoResizeTextarea(el) }}
@@ -9253,6 +9326,7 @@ style={
 
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         setEditingTaskTitle(false)
         setEditingTaskValue(activeTask.title)
       }
@@ -9293,6 +9367,7 @@ style={
         await handleRenameTask(activeTask, editingTaskValue)
       }
       if (e.key === 'Escape') {
+        e.stopPropagation()
         setEditingTaskTitle(false)
         setEditingTaskValue(activeTask.title)
       }

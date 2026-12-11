@@ -26,6 +26,7 @@ function SheetDateCell({ task, label, onSave, disabled }) {
     disabled={disabled} aria-label={label} onChange={(event) => setDraft(event.target.value)}
     onBlur={commit} onKeyDown={(event) => {
       if (event.key === 'Escape') {
+        event.stopPropagation()
         cancelled.current = true
         setDraft(formatSheetDate(value))
         event.currentTarget.blur()
@@ -55,6 +56,7 @@ function SheetCell({ task, field, label, onSave, disabled }) {
     onBlur: commit,
     onKeyDown: (event) => {
       if (event.key === 'Escape') {
+        event.stopPropagation()
         cancelled.current = true
         setDraft(value)
         event.currentTarget.blur()
@@ -96,11 +98,13 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
   </select>
 }
 
-export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
+export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onExport, onCreateContact, onRefreshContacts }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
   const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [newRowId, setNewRowId] = useState(null)
   const [newRowOpen, setNewRowOpen] = useState(false)
   const [newContact, setNewContact] = useState('')
@@ -201,15 +205,33 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
     }
   }
 
+  async function exportExcel() {
+    if (exporting || isOffline) return
+    setExporting(true)
+    setExportError('')
+    try {
+      await onExport()
+    } catch (error) {
+      setExportError(error.message || 'Το Excel δεν δημιουργήθηκε. Δοκίμασε ξανά.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="sheet-view" ref={rootRef}>
       <div className="sheet-toolbar">
         <span className="sheet-row-count">Γραμμές: {ordered.length}</span>
-        {!completedView && <div className="sheet-toolbar-buttons">
-          <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
-          <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
-          <button type="button" className="sheet-primary" onClick={() => { setNewRowOpen(true); setNewRowError('') }} disabled={isOffline || importing || creatingRow}>+ Νέα γραμμή</button>
-        </div>}
+        <div className="sheet-toolbar-buttons">
+          <button type="button" onClick={exportExcel} disabled={isOffline || exporting}>
+            {exporting ? 'Ετοιμασία Excel…' : 'Εξαγωγή Excel'}
+          </button>
+          {!completedView && <>
+            <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
+            <button type="button" className="sheet-primary" onClick={() => { setNewRowOpen(true); setNewRowError('') }} disabled={isOffline || importing || creatingRow}>+ Νέα γραμμή</button>
+          </>}
+        </div>
         {newRowOpen && <div className="sheet-new-row-form" role="group" aria-label="Καταχώριση νέας γραμμής">
           <label>Ποιος μίλησε * <select value={newContact} onChange={pickNewContact} onFocus={onRefreshContacts} disabled={isOffline || creatingRow} aria-label="Ποιος μίλησε για τη νέα γραμμή">
             <option value="">Επίλεξε όνομα</option>
@@ -222,6 +244,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
         </div>}
       </div>
       {importError && <p className="sheet-error" role="alert">{importError}</p>}
+      {exportError && <p className="sheet-error" role="alert">{exportError}</p>}
       {workbookSheets && (
         <div className="sheet-import-preview" role="region" aria-label="Προεπισκόπηση εισαγωγής Excel">
           <label>Φύλλο <select value={sheetIndex} onChange={(event) => setSheetIndex(Number(event.target.value))}>
@@ -263,7 +286,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
                     {task.notes_count > 0 && <span className="sheet-notes-count">{task.notes_count}</span>}
                   </button>
                   <label className="sheet-color-choice"><span>Χρώμα</span><select value={task.sheet_row_color || 'none'} onChange={(event) => onSave(task, 'sheet_row_color', event.target.value)} disabled={isOffline} aria-label={`Χρώμα, γραμμή ${index + 1}`} title="Χρώμα γραμμής">
-                    <option value="none">Χωρίς</option><option value="yellow">Κίτρινο</option><option value="green">Πράσινο</option><option value="dark-green">Σκούρο</option>
+                    <option value="none">Χωρίς</option><option value="yellow">Κίτρινο</option><option value="green">Πράσινο</option><option value="dark-green">Σκούρο</option><option value="red">Κόκκινο</option>
                   </select></label>
                   <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής" aria-label={`Διαγραφή γραμμής ${index + 1}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>

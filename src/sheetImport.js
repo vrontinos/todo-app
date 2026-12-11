@@ -10,7 +10,7 @@ export const SHEET_FIELDS = [
 ]
 
 const HEADER_ALIASES = {
-  sheet_date: ['ημερομηνια καταχωρισης', 'ημερομηνια καταχωρησης', 'ημερομηνια'],
+  sheet_date: ['ημερομηνια καταχωρισης', 'ημερομηνια καταχωρησης', 'ημερομηνια', 'ημ νια'],
   sheet_customer_code: ['κωδικος πελατη', 'κωδικος', 'αριθμος παραγγελιας'],
   sheet_customer_name: ['ονοματεπωνυμο', 'πελατης', 'ονομα πελατη'],
   sheet_contact: ['ποιος μιλησε', 'υπευθυνος', 'εκπροσωπος'],
@@ -51,9 +51,10 @@ function cellDate(cell) {
 
 function rowColor(row) {
   const rgb = row.getCell(1).fill?.fgColor?.argb?.toUpperCase()
-  if (rgb === 'FFFFFF00' || rgb === 'FFFF00') return 'yellow'
+  if (['FFFFFF00', 'FFFF00', 'FFFFF3AC'].includes(rgb)) return 'yellow'
   if (rgb === 'FF92D050' || rgb === 'FF00B050') return 'green'
-  if (row.getCell(1).fill?.fgColor?.theme === 9) return 'dark-green'
+  if (['FFFFB3B3', 'FFFF0000', 'FFF4CCCC'].includes(rgb)) return 'red'
+  if (rgb === 'FF70AD47' || row.getCell(1).fill?.fgColor?.theme === 9) return 'dark-green'
   return 'none'
 }
 
