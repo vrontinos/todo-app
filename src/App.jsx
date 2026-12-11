@@ -3930,15 +3930,7 @@ async function fetchNotes(taskId, updateStatus = true, showLoading = false) {
 
     const { data, error } = await supabase
       .from('list_invites')
-      .select(`
-        id,
-        list_id,
-        invited_email,
-        status,
-        created_at,
-        list_name_snapshot
-        barcode,
-      `)
+      .select('id, list_id, invited_email, status, created_at, list_name_snapshot')
       .eq('invited_email', email)
       .eq('status', 'pending')
       .order('created_at', { ascending: false })
@@ -4237,14 +4229,14 @@ async function fetchShareDetails(list) {
       if (emailError) {
         console.error('Σφάλμα αποστολής email invitation:', emailError)
         setShareEmail('')
-        setShareMessage('Η πρόσκληση αποθηκεύτηκε, αλλά το email δεν στάλθηκε.')
+        setShareMessage('Η πρόσκληση αποθηκεύτηκε, αλλά το email δεν στάλθηκε. Ο παραλήπτης μπορεί να τη δεχτεί ανοίγοντας την εφαρμογή.')
         setShareSubmitting(false)
         return
       }
     } catch (emailError) {
       console.error('Σφάλμα κλήσης function για email invitation:', emailError)
       setShareEmail('')
-      setShareMessage('Η πρόσκληση αποθηκεύτηκε, αλλά το email δεν στάλθηκε.')
+      setShareMessage('Η πρόσκληση αποθηκεύτηκε, αλλά το email δεν στάλθηκε. Ο παραλήπτης μπορεί να τη δεχτεί ανοίγοντας την εφαρμογή.')
       setShareSubmitting(false)
       return
     }
