@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getSheetCompletionRoute, groupCompletedSheetTasks } from '../src/sheetCompletion.js'
+import { getLocalSheetDate, getMissingCompletionStaff, getSheetCompletionRoute, groupCompletedSheetTasks } from '../src/sheetCompletion.js'
 
 const owner = 'owner-one'
 const lists = [
@@ -35,4 +35,17 @@ test('completed rows retain separate numbering groups irrespective of sort order
   const groups = groupCompletedSheetTasks(rows, lists, owner)
   assert.deepEqual(groups.map((group) => group.title), ['Επιστροφές', 'Service / Εγγυήσεις'])
   assert.deepEqual(groups.map((group) => group.tasks.map((task) => task.id)), [[1, 2], [3]])
+})
+
+test('a return needs both staff names before completion', () => {
+  assert.deepEqual(getMissingCompletionStaff({ sheet_contact: '', sheet_completed_by: null }),
+    ['Ποιος μίλησε', 'Ποιος ολοκλήρωσε'])
+  assert.deepEqual(getMissingCompletionStaff({ sheet_contact: ' ΕΙΡΗΝΗ ', sheet_completed_by: '  ' }),
+    ['Ποιος ολοκλήρωσε'])
+  assert.deepEqual(getMissingCompletionStaff({ sheet_contact: 'ΕΙΡΗΝΗ', sheet_completed_by: 'ΚΩΣΤΑΣ' }), [])
+})
+
+test('new sheet rows use the device calendar day, including month boundaries', () => {
+  assert.equal(getLocalSheetDate(new Date(2026, 11, 11, 23, 59)), '2026-12-11')
+  assert.equal(getLocalSheetDate(new Date(2027, 0, 1, 0, 1)), '2027-01-01')
 })
