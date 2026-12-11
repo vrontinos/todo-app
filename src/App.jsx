@@ -9,7 +9,8 @@ import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities'
 import { supabase } from './supabaseClient'
 import { deleteTasksInBatches } from './deleteTasksInBatches'
-import { NOTE_IMAGE_BUCKET, validateNoteImage, uploadNoteImage, removeAbandonedNoteImage, requestNoteImageCleanup } from './noteImages'
+import { NOTE_IMAGE_BUCKET, uploadNoteImage, prepareNoteImage, removeAbandonedNoteImage, requestNoteImageCleanup } from './noteImages'
+import { NOTE_IMAGE_MAX_COUNT, getNoteImagePaths } from './noteImageRules'
 import { mergeNoteSnapshot, mergeTaskSnapshot, upsertTaskRows } from './realtimeSnapshot'
 import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermissions'
 import './App.css'
@@ -611,6 +612,7 @@ function SwipeableNoteItem({
   onCancelInlineEdit,
   onDeleteSwipe,
   onAttachImage,
+  onRemoveImage,
   onOpenImage,
   imageUploading,
 }) {
@@ -718,6 +720,7 @@ function SwipeableNoteItem({
         transition: isSwiping ? 'none' : 'transform 180ms ease, opacity 180ms ease',
       }
     : undefined
+  const imagePaths = getNoteImagePaths(note)
 
   return (
     <div
@@ -730,7 +733,7 @@ function SwipeableNoteItem({
       )}
 
       <div
-        className={`note-item note-swipe-content ${note.completed ? 'note-item-completed' : ''} ${isSwiping ? 'note-item-swiping' : ''}`}
+        className={`note-item note-swipe-content ${note.completed ? 'note-item-completed' : ''} ${isSwiping ? 'note-item-swiping' : ''} ${imagePaths.length ? 'note-item-has-images' : ''}`}
         style={contentStyle}
         onClick={() => {
           if (suppressClickRef.current) {
@@ -791,14 +794,24 @@ function SwipeableNoteItem({
         ) : (
           note.content && <span className={note.completed ? 'completed' : ''}>{note.content}</span>
         )}
-        {note.image_path && <NoteImage key={note.image_path} path={note.image_path} onOpen={onOpenImage} />}
+        {imagePaths.length > 0 && <div className="note-image-gallery" onClick={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}>
+          {imagePaths.map((path) => <div key={path} className="note-image-tile">
+            <NoteImage path={path} onOpen={onOpenImage} />
+            {!isOffline && <button type="button" className="note-image-remove-saved"
+              aria-label="Αφαίρεση εικόνας από τη σημείωση" disabled={imageUploading}
+              onClick={(event) => { event.stopPropagation(); onRemoveImage(note, path) }}>×</button>}
+          </div>)}
+        </div>}
         {!isOffline && <label className="note-image-attach note-image-attach-existing" onClick={(event) => event.stopPropagation()}
-          onTouchStart={(event) => event.stopPropagation()} title={note.image_path ? 'Αντικατάσταση εικόνας' : 'Επισύναψη εικόνας'}>
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={imageUploading}
+          onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}
+          title="Προσθήκη εικόνων">
+          <input type="file" accept="image/*,.heic,.heif" multiple
+            disabled={imageUploading || imagePaths.length >= NOTE_IMAGE_MAX_COUNT}
             onChange={(event) => {
-              const file = event.target.files?.[0]
+              const files = Array.from(event.target.files || [])
               event.target.value = ''
-              if (file) onAttachImage(note, file)
+              if (files.length) onAttachImage(note, files)
             }} />
           {imageUploading ? '…' : '📎'}
         </label>}
@@ -1364,8 +1377,11 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const [notesLoading, setNotesLoading] = useState(false)
   const [notesLoadError, setNotesLoadError] = useState(false)
   const [newNoteText, setNewNoteText] = useState('')
-  const [pendingNoteImage, setPendingNoteImage] = useState(null)
-  const [pendingNoteImageUrl, setPendingNoteImageUrl] = useState('')
+  const [pendingNoteImages, setPendingNoteImages] = useState([])
+  const [pendingNoteImageUrls, setPendingNoteImageUrls] = useState([])
+  const [imagePreparing, setImagePreparing] = useState(false)
+  const imagePreparingRef = useRef(false)
+  const imageSelectionGenerationRef = useRef(0)
   const [noteImageError, setNoteImageError] = useState('')
   const [noteSubmitting, setNoteSubmitting] = useState(false)
   const noteSubmittingRef = useRef(false)
@@ -1375,17 +1391,17 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const [editingNoteId, setEditingNoteId] = useState(null)
   const [editingNoteValue, setEditingNoteValue] = useState('')
   useEffect(() => {
-    setPendingNoteImage(null)
+    imageSelectionGenerationRef.current += 1
+    setPendingNoteImages([])
     setNoteImageError('')
     setOpenNoteImageUrl('')
   }, [activeTask?.id])
 
   useEffect(() => {
-    if (!pendingNoteImage) return undefined
-    const url = URL.createObjectURL(pendingNoteImage)
-    setPendingNoteImageUrl(url)
-    return () => { URL.revokeObjectURL(url); setPendingNoteImageUrl('') }
-  }, [pendingNoteImage])
+    const urls = pendingNoteImages.map((file) => URL.createObjectURL(file))
+    setPendingNoteImageUrls(urls)
+    return () => urls.forEach((url) => URL.revokeObjectURL(url))
+  }, [pendingNoteImages])
 
   useEffect(() => {
     if (!openNoteImageUrl) return undefined
@@ -4870,7 +4886,7 @@ function reconcileTaskSnapshotsAfterConcurrentChanges() {
   const content = editingNoteValue.trim()
   const originalContent = String(originalNote.content || '').trim()
 
-  if (!content && !originalNote.image_path) {
+  if (!content && getNoteImagePaths(originalNote).length === 0) {
     const shouldDelete = await confirmAction('Να διαγραφεί η σημείωση;')
 
     if (shouldDelete) {
@@ -7059,28 +7075,60 @@ h1{
   }, 250)
 }
 
+  async function handleSelectNoteImages(files) {
+    if (!activeTask || isOffline || noteSubmittingRef.current || imagePreparingRef.current) return
+    if (pendingNoteImages.length + files.length > NOTE_IMAGE_MAX_COUNT) {
+      setNoteImageError('Μέχρι 20 εικόνες ανά σημείωση.')
+      return
+    }
+
+    const taskId = activeTask.id
+    const generation = imageSelectionGenerationRef.current
+    imagePreparingRef.current = true
+    setImagePreparing(true)
+    setNoteImageError('')
+    try {
+      const prepared = []
+      for (const file of files) prepared.push(await prepareNoteImage(file))
+      if (generation === imageSelectionGenerationRef.current
+          && String(activeTaskRef.current?.id) === String(taskId)) {
+        setPendingNoteImages((prev) => [...prev, ...prepared])
+      }
+    } catch (error) {
+      if (generation === imageSelectionGenerationRef.current
+          && String(activeTaskRef.current?.id) === String(taskId)) {
+        setNoteImageError(error.message || 'Δεν μπόρεσα να ετοιμάσω τις φωτογραφίες.')
+      }
+    } finally {
+      imagePreparingRef.current = false
+      setImagePreparing(false)
+    }
+  }
+
   async function handleAddNoteFromEnter() {
   const content = newNoteText.trim()
-  if ((!content && !pendingNoteImage) || !activeTask || isOffline || noteSubmittingRef.current) return
+  if ((!content && pendingNoteImages.length === 0) || !activeTask || isOffline
+      || noteSubmittingRef.current || imagePreparingRef.current) return
 
   const taskId = activeTask.id
-  const file = pendingNoteImage
+  const files = [...pendingNoteImages]
   noteSubmittingRef.current = true
   setNoteSubmitting(true)
   setNoteImageError('')
 
   markSaving()
-  let imagePath = null
+  const uploadedPaths = []
 
   try {
-    if (file) imagePath = await uploadNoteImage(taskId, file)
+    for (const file of files) uploadedPaths.push(await uploadNoteImage(taskId, file))
   const { data, error } = await supabase
     .from('task_notes')
     .insert([
       {
         task_id: taskId,
         content,
-        image_path: imagePath,
+        image_path: uploadedPaths[0] || null,
+        image_paths: uploadedPaths.slice(1),
         completed: false,
         created_by: session?.user?.id || null,
         updated_by: session?.user?.id || null,
@@ -7102,7 +7150,7 @@ h1{
   if (String(activeTaskRef.current?.id) === String(taskId)) {
     setTaskNotes((prev) => sortNotes([...prev, data]))
     setNewNoteText('')
-    setPendingNoteImage(null)
+    setPendingNoteImages([])
   }
   setNoteCountsByTask((prev) => ({
     ...prev,
@@ -7122,7 +7170,7 @@ h1{
   markSynced()
   } catch (error) {
     console.error('Σφάλμα προσθήκης σημείωσης:', error)
-    if (imagePath) await removeAbandonedNoteImage(imagePath)
+    await Promise.all(uploadedPaths.map(removeAbandonedNoteImage))
     setNoteImageError(error.message || 'Δεν αποθηκεύτηκε η εικόνα.')
     setSyncStatus('error')
   } finally {
@@ -7131,24 +7179,27 @@ h1{
   }
 }
 
-  async function handleAttachNoteImage(note, file) {
+  async function handleAttachNoteImage(note, files) {
     if (isOffline || !note || uploadingNoteIdsRef.current.size > 0) return
-    const validationError = validateNoteImage(file)
-    if (validationError) { setNoteImageError(validationError); return }
+    if (getNoteImagePaths(note).length + files.length > NOTE_IMAGE_MAX_COUNT) {
+      setNoteImageError('Μέχρι 20 εικόνες ανά σημείωση.')
+      return
+    }
 
     uploadingNoteIdsRef.current.add(note.id)
     setUploadingNoteId(note.id)
     setNoteImageError('')
     markSaving()
-    let path
+    const uploadedPaths = []
     try {
-      path = await uploadNoteImage(note.task_id, file)
-      let request = supabase.from('task_notes')
-        .update({ image_path: path, updated_by: session?.user?.id || null })
-        .eq('id', note.id).eq('task_id', note.task_id)
-      request = note.image_path ? request.eq('image_path', note.image_path) : request.is('image_path', null)
-      const { data, error } = await request.select().maybeSingle()
-      if (error || !data) throw error || new Error('Η σημείωση άλλαξε. Δοκίμασε ξανά.')
+      const prepared = []
+      for (const file of files) prepared.push(await prepareNoteImage(file))
+      for (const file of prepared) uploadedPaths.push(await uploadNoteImage(note.task_id, file))
+      const { data, error } = await supabase.rpc('append_task_note_images', {
+        p_note_id: note.id,
+        p_paths: uploadedPaths,
+      })
+      if (error || !data?.id) throw error || new Error('Δεν αποθηκεύτηκαν οι εικόνες.')
 
       if (String(activeTaskRef.current?.id) === String(note.task_id)) {
         setTaskNotes((prev) => sortNotes(prev.map((item) => item.id === note.id ? data : item)))
@@ -7157,12 +7208,48 @@ h1{
       updateTaskEverywhere(note.task_id, { updated_at: now, updated_by: session?.user?.id || null })
       await supabase.from('tasks').update({ updated_at: now, updated_by: session?.user?.id || null })
         .eq('id', note.task_id)
-      if (note.image_path) requestNoteImageCleanup()
       markSynced()
     } catch (error) {
       console.error('Σφάλμα επισύναψης εικόνας:', error)
-      if (path) await removeAbandonedNoteImage(path)
-      setNoteImageError(error.message || 'Δεν αποθηκεύτηκε η εικόνα.')
+      await Promise.all(uploadedPaths.map(removeAbandonedNoteImage))
+      setNoteImageError(error.message || 'Δεν αποθηκεύτηκαν οι εικόνες.')
+      setSyncStatus('error')
+    } finally {
+      uploadingNoteIdsRef.current.delete(note.id)
+      setUploadingNoteId(null)
+    }
+  }
+
+  async function handleRemoveNoteImage(note, path) {
+    if (isOffline || !note || uploadingNoteIdsRef.current.size > 0) return
+    if (!(await confirmAction('Να αφαιρεθεί η εικόνα από τη σημείωση;'))) return
+    if (!String(note.content || '').trim() && getNoteImagePaths(note).length === 1) {
+      await handleDeleteNote(note.id, true)
+      return
+    }
+
+    uploadingNoteIdsRef.current.add(note.id)
+    setUploadingNoteId(note.id)
+    setNoteImageError('')
+    markSaving()
+    try {
+      const { data, error } = await supabase.rpc('remove_task_note_image', {
+        p_note_id: note.id,
+        p_path: path,
+      })
+      if (error || !data?.id) throw error || new Error('Δεν αφαιρέθηκε η εικόνα.')
+      if (String(activeTaskRef.current?.id) === String(note.task_id)) {
+        setTaskNotes((prev) => sortNotes(prev.map((item) => item.id === note.id ? data : item)))
+      }
+      const now = new Date().toISOString()
+      updateTaskEverywhere(note.task_id, { updated_at: now, updated_by: session?.user?.id || null })
+      await supabase.from('tasks').update({ updated_at: now, updated_by: session?.user?.id || null })
+        .eq('id', note.task_id)
+      requestNoteImageCleanup()
+      markSynced()
+    } catch (error) {
+      console.error('Σφάλμα αφαίρεσης εικόνας:', error)
+      setNoteImageError(error.message || 'Δεν αφαιρέθηκε η εικόνα.')
       setSyncStatus('error')
     } finally {
       uploadingNoteIdsRef.current.delete(note.id)
@@ -7267,7 +7354,7 @@ async function handleDeleteNote(noteId, skipConfirm = false) {
     return
   }
 
-  if (noteToDelete?.image_path) requestNoteImageCleanup()
+  if (getNoteImagePaths(noteToDelete).length) requestNoteImageCleanup()
 
   scheduleRealtimeRefresh('notes', () => fetchTaskNoteCounts(false), 300)
 
@@ -8804,7 +8891,7 @@ style={
 
       <textarea
         className="note-input"
-        placeholder="Γράψε σημείωση και πάτα Enter ή πρόσθεσε εικόνα..."
+        placeholder="Γράψε σημείωση και πάτα Enter ή πρόσθεσε εικόνες..."
         value={newNoteText}
         rows={1}
         onChange={(e) => {
@@ -8821,30 +8908,36 @@ style={
         ref={(el) => {
           if (el) autoResizeTextarea(el)
         }}
-        disabled={isOffline || noteSubmitting}
+        disabled={isOffline || noteSubmitting || imagePreparing}
       />
       <div className="note-image-compose">
         <label className="note-image-attach">
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif"
-            disabled={isOffline || noteSubmitting}
+          <input type="file" accept="image/*,.heic,.heif" multiple
+            disabled={isOffline || noteSubmitting || imagePreparing
+              || pendingNoteImages.length >= NOTE_IMAGE_MAX_COUNT}
             onChange={(event) => {
-              const file = event.target.files?.[0]
+              const files = Array.from(event.target.files || [])
               event.target.value = ''
-              if (!file) return
-              const error = validateNoteImage(file)
-              if (error) { setNoteImageError(error); return }
-              setNoteImageError('')
-              setPendingNoteImage(file)
+              if (files.length) void handleSelectNoteImages(files)
             }} />
-          📎 {pendingNoteImage ? 'Αλλαγή εικόνας' : 'Επισύναψη εικόνας'}
+          📎 Επισύναψη εικόνων
         </label>
-        {pendingNoteImage && <>
-          {pendingNoteImageUrl && <img className="note-image-pending" src={pendingNoteImageUrl} alt="Προεπισκόπηση εικόνας" />}
-          <button type="button" className="note-image-remove-pending" onClick={() => setPendingNoteImage(null)}
-            disabled={noteSubmitting} aria-label="Αφαίρεση επιλεγμένης εικόνας">×</button>
-        </>}
-        {pendingNoteImage && <button type="button" className="note-image-send" onClick={handleAddNoteFromEnter}
-          disabled={isOffline || noteSubmitting}>{noteSubmitting ? 'Αποθήκευση…' : 'Προσθήκη σημείωσης'}</button>}
+        <span className="note-image-loading">Έως 20 εικόνες • αυτόματη σμίκρυνση στα 1600 px</span>
+        {imagePreparing && <span className="note-image-loading">Προετοιμασία φωτογραφιών…</span>}
+        {pendingNoteImages.length > 0 && <span className="note-image-loading">
+          {pendingNoteImages.length}/{NOTE_IMAGE_MAX_COUNT} εικόνες
+        </span>}
+        {pendingNoteImages.length > 0 && <div className="note-image-gallery note-image-gallery-pending">
+          {pendingNoteImages.map((file, index) => <div key={file.name + index} className="note-image-tile">
+            {pendingNoteImageUrls[index] && <img className="note-image-pending"
+              src={pendingNoteImageUrls[index]} alt={file.name || 'Προεπισκόπηση εικόνας'} />}
+            <button type="button" className="note-image-remove-pending"
+              onClick={() => setPendingNoteImages((prev) => prev.filter((_, position) => position !== index))}
+              disabled={noteSubmitting || imagePreparing} aria-label="Αφαίρεση επιλεγμένης εικόνας">×</button>
+          </div>)}
+        </div>}
+        {pendingNoteImages.length > 0 && <button type="button" className="note-image-send" onClick={handleAddNoteFromEnter}
+          disabled={isOffline || noteSubmitting || imagePreparing}>{noteSubmitting ? 'Αποθήκευση…' : 'Προσθήκη σημείωσης'}</button>}
       </div>
       {noteImageError && <p className="note-image-error" role="alert">{noteImageError}</p>}
 
@@ -8889,6 +8982,7 @@ style={
         onCancelInlineEdit={clearEditingNoteIfStillSame}
         onDeleteSwipe={handleDeleteNote}
         onAttachImage={handleAttachNoteImage}
+        onRemoveImage={handleRemoveNoteImage}
         onOpenImage={setOpenNoteImageUrl}
         imageUploading={uploadingNoteId === note.id}
       />

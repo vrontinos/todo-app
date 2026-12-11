@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient'
 import { NOTE_IMAGE_BUCKET, validateNoteImage, createNoteImagePath } from './noteImageRules'
 export { NOTE_IMAGE_BUCKET, validateNoteImage } from './noteImageRules'
+export { prepareNoteImage } from './noteImageProcessing'
 
 export async function uploadNoteImage(taskId, file) {
   const validationError = validateNoteImage(file)
