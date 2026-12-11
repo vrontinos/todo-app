@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import ExcelJS from 'exceljs'
+import { buildSheetTitle, getSheetRowKey, parseSheetWorksheet } from '../src/sheetImport.js'
+
+test('imports the two Excel header layouts, skipping separator rows and preserving text and highlights', () => {
+  const workbook = new ExcelJS.Workbook()
+  const returns = workbook.addWorksheet('Επιστροφές')
+  returns.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια', 'Παρατηρήσεις'])
+  returns.addRow([new Date('2026-12-03T00:00:00Z'), 'R-123', 'Μαρία', 'Ειρήνη', 'Λεπτομερής λόγος', 'Επιστροφή', 'Σημείωση'])
+  returns.addRow([])
+  returns.addRow([new Date('2026-12-04T00:00:00Z'), 'R-124', 'Νίκος', 'Άννα', 'Άλλος λόγος', '', ''])
+  returns.getRow(4).getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92D050' } }
+  const parsed = parseSheetWorksheet(returns)
+  assert.equal(parsed.length, 2)
+  assert.deepEqual(parsed[0], {
+    sheet_date: '2026-12-03', sheet_customer_code: 'R-123', sheet_customer_name: 'Μαρία',
+    sheet_contact: 'Ειρήνη', sheet_reason: 'Λεπτομερής λόγος', sheet_action: 'Επιστροφή',
+    sheet_observations: 'Σημείωση', sheet_row_color: 'none',
+  })
+  assert.equal(parsed[1].sheet_row_color, 'green')
+  assert.equal(buildSheetTitle(parsed[0]), 'R-123 · Μαρία')
+  assert.equal(getSheetRowKey(parsed[0]), getSheetRowKey({ ...parsed[0], sheet_row_color: 'yellow' }))
+
+  const service = workbook.addWorksheet('Service')
+  service.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια'])
+  assert.deepEqual(parseSheetWorksheet(service), [])
+})
+
+test('does not silently import an unrelated spreadsheet', () => {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('Άλλο')
+  sheet.addRow(['Προϊόν', 'Τιμή'])
+  assert.throws(() => parseSheetWorksheet(sheet), /επικεφαλίδες/)
+})
