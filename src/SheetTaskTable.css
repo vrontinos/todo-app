@@ -37,11 +37,16 @@
 .sheet-table textarea { resize: vertical; min-height: 42px; }
 .sheet-table input:focus, .sheet-table textarea:focus { outline: 2px solid var(--blue); background: var(--panel); color: var(--text); }
 .sheet-actions { font-size: 12px; }
-.sheet-actions button { padding: 4px 6px; margin: 0 3px 4px 0; }
-.sheet-actions .sheet-delete { color: var(--red); }
-.sheet-complete { display: block; margin: 4px 0; white-space: nowrap; }
-.sheet-color-choice { display: block; margin: 3px 0; }
-.sheet-color-choice select { max-width: 100%; margin-left: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.sheet-action-bar { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sheet-action-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-height: 28px; margin: 0; padding: 3px 5px; }
+.sheet-action-bar svg { width: 16px; height: 16px; flex: none; }
+.sheet-notes-label, .sheet-complete span, .sheet-color-choice span { display: none; }
+.sheet-notes-count { font-size: 11px; font-weight: 600; }
+.sheet-complete { display: inline-flex; align-items: center; margin: 0; cursor: pointer; }
+.sheet-complete input { width: 17px; height: 17px; margin: 0; cursor: pointer; }
+.sheet-color-choice { display: inline-flex; align-items: center; min-width: 0; margin: 0; }
+.sheet-color-choice select { width: 82px; height: 28px; padding: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 4px; font: inherit; }
+.sheet-actions .sheet-delete { min-width: 28px; color: var(--red); }
 .sheet-color-yellow { background: #fff3ac; color: #242424; }
 .sheet-color-green { background: #92d050; color: #ad1515; }
 .sheet-color-dark-green { background: #70ad47; color: #ad1515; }
@@ -62,5 +67,8 @@
   .sheet-table .sheet-number { text-align: left; padding: 8px; }
   .sheet-table td::before { content: attr(data-label); display: block; color: var(--text-soft); font-size: 11px; font-weight: 600; margin-bottom: 3px; }
   .sheet-table .sheet-actions { padding: 8px; }
-  .sheet-complete { display: inline-flex; align-items: center; margin: 0 5px; }
+  .sheet-action-bar { flex-wrap: wrap; gap: 8px; }
+  .sheet-action-bar button { min-height: 34px; }
+  .sheet-notes-label, .sheet-complete span, .sheet-color-choice span { display: inline; }
+  .sheet-complete, .sheet-color-choice { gap: 4px; }
 }
