@@ -592,8 +592,7 @@ function NoteImage({ path, onOpen }) {
   return <button type="button" className="note-image-thumbnail" onClick={(event) => {
     event.stopPropagation()
     onOpen(url)
-  }} onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}
-  aria-label="Άνοιγμα εικόνας σημείωσης">
+  }} aria-label="Άνοιγμα εικόνας σημείωσης">
     <img src={url} alt="Εικόνα σημείωσης" loading="lazy" />
   </button>
 }
@@ -702,6 +701,7 @@ function SwipeableNoteItem({
     }
 
     suppressClickRef.current = true
+    window.setTimeout(() => { suppressClickRef.current = false }, 450)
 
     if (Math.abs(swipeOffsetRef.current) >= DELETE_THRESHOLD) {
       void commitSwipeDelete()
@@ -797,12 +797,15 @@ function SwipeableNoteItem({
         ) : (
           note.content && <span className={note.completed ? 'completed' : ''}>{note.content}</span>
         )}
-        {imagePaths.length > 0 && <div className="note-image-gallery" onClick={(event) => event.stopPropagation()}
-          onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}>
+        {imagePaths.length > 0 && <div className="note-image-gallery" onClick={(event) => event.stopPropagation()}>
           {imagePaths.map((path) => <div key={path} className="note-image-tile">
-            <NoteImage path={path} onOpen={onOpenImage} />
+            <NoteImage path={path} onOpen={(url) => {
+              if (suppressClickRef.current) { suppressClickRef.current = false; return }
+              onOpenImage(url)
+            }} />
             {!isOffline && <button type="button" className="note-image-remove-saved"
               aria-label="Αφαίρεση εικόνας από τη σημείωση" disabled={imageUploading}
+              onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}
               onClick={(event) => { event.stopPropagation(); onRemoveImage(note, path) }}>×</button>}
           </div>)}
         </div>}
@@ -7098,12 +7101,14 @@ h1{
     imagePreparingRef.current = true
     setImagePreparing(true)
     setNoteImageError('')
+    let imagesToSave = null
     try {
       const prepared = []
       for (const file of files) prepared.push(await prepareNoteImage(file))
       if (generation === imageSelectionGenerationRef.current
           && String(activeTaskRef.current?.id) === String(taskId)) {
-        setPendingNoteImages((prev) => [...prev, ...prepared])
+        imagesToSave = [...pendingNoteImages, ...prepared]
+        setPendingNoteImages(imagesToSave)
       }
     } catch (error) {
       if (generation === imageSelectionGenerationRef.current
@@ -7114,21 +7119,24 @@ h1{
       imagePreparingRef.current = false
       setImagePreparing(false)
     }
+    if (imagesToSave) await handleAddNoteFromEnter(imagesToSave)
   }
 
-  async function handleAddNoteFromEnter() {
+  async function handleAddNoteFromEnter(filesOverride = null) {
   const content = newNoteText.trim()
-  if ((!content && pendingNoteImages.length === 0) || !activeTask || isOffline
+  const files = filesOverride || pendingNoteImages
+  if ((!content && files.length === 0) || !activeTask || isOffline
       || noteSubmittingRef.current || imagePreparingRef.current) return
 
   const taskId = activeTask.id
-  const files = [...pendingNoteImages]
+  const generation = imageSelectionGenerationRef.current
   noteSubmittingRef.current = true
   setNoteSubmitting(true)
   setNoteImageError('')
 
   markSaving()
   const uploadedPaths = []
+  let noteCreated = false
 
   try {
     for (const file of files) uploadedPaths.push(await uploadNoteImage(taskId, file))
@@ -7149,6 +7157,7 @@ h1{
     .single()
 
   if (error) throw error
+  noteCreated = true
 
   markNoteMutation(data.id)
   latestTaskNoteCountsFetchIdRef.current += 1
@@ -7181,8 +7190,11 @@ h1{
   markSynced()
   } catch (error) {
     console.error('Σφάλμα προσθήκης σημείωσης:', error)
-    await Promise.all(uploadedPaths.map(removeAbandonedNoteImage))
-    setNoteImageError(error.message || 'Δεν αποθηκεύτηκε η εικόνα.')
+    if (!noteCreated) await Promise.all(uploadedPaths.map(removeAbandonedNoteImage))
+    if (generation === imageSelectionGenerationRef.current
+        && String(activeTaskRef.current?.id) === String(taskId)) {
+      setNoteImageError(error.message || 'Δεν αποθηκεύτηκαν οι φωτογραφίες.')
+    }
     setSyncStatus('error')
   } finally {
     noteSubmittingRef.current = false
@@ -8946,7 +8958,7 @@ style={
 
       <textarea
         className="note-input"
-        placeholder="Γράψε σημείωση και πάτα Enter ή πρόσθεσε εικόνες..."
+        placeholder="Γράψε σημείωση και πάτα Enter ή επίλεξε εικόνες για άμεση αποθήκευση..."
         value={newNoteText}
         rows={1}
         onChange={(e) => {
@@ -8977,8 +8989,9 @@ style={
             }} />
           📎 Επισύναψη εικόνων
         </label>
-        <span className="note-image-loading">Έως 20 εικόνες • αυτόματη σμίκρυνση στα 1600 px</span>
+        <span className="note-image-loading">Έως 20 εικόνες • αυτόματη αποθήκευση και σμίκρυνση στα 1600 px</span>
         {imagePreparing && <span className="note-image-loading">Προετοιμασία φωτογραφιών…</span>}
+        {noteSubmitting && pendingNoteImages.length > 0 && <span className="note-image-loading">Αποθήκευση φωτογραφιών…</span>}
         {pendingNoteImages.length > 0 && <span className="note-image-loading">
           {pendingNoteImages.length}/{NOTE_IMAGE_MAX_COUNT} εικόνες
         </span>}
@@ -8991,8 +9004,9 @@ style={
               disabled={noteSubmitting || imagePreparing} aria-label="Αφαίρεση επιλεγμένης εικόνας">×</button>
           </div>)}
         </div>}
-        {pendingNoteImages.length > 0 && <button type="button" className="note-image-send" onClick={handleAddNoteFromEnter}
-          disabled={isOffline || noteSubmitting || imagePreparing}>{noteSubmitting ? 'Αποθήκευση…' : 'Προσθήκη σημείωσης'}</button>}
+        {pendingNoteImages.length > 0 && noteImageError && !noteSubmitting && !imagePreparing
+          && <button type="button" className="note-image-send" onClick={() => void handleAddNoteFromEnter()}
+            disabled={isOffline}>Επανάληψη αποθήκευσης</button>}
       </div>
       {noteImageError && <p className="note-image-error" role="alert">{noteImageError}</p>}
 
