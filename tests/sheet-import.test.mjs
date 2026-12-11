@@ -7,7 +7,7 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   const workbook = new ExcelJS.Workbook()
   const returns = workbook.addWorksheet('Επιστροφές')
   returns.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια', 'Παρατηρήσεις'])
-  returns.addRow([new Date('2026-12-03T00:00:00Z'), 'R-123', 'Μαρία', 'Ειρήνη', 'Λεπτομερής λόγος', 'Επιστροφή', 'Σημείωση'])
+  returns.addRow([new Date('2026-12-03T00:00:00Z'), 'R-123', 'Μαρία', 'Ειρήνη', 'Λεπτομερής λόγος', 'Επιστροφή', ''])
   returns.addRow([])
   returns.addRow([new Date('2026-12-04T00:00:00Z'), 'R-124', 'Νίκος', 'Άννα', 'Άλλος λόγος', '', ''])
   returns.getRow(4).getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92D050' } }
@@ -16,7 +16,7 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   assert.deepEqual(parsed[0], {
     sheet_date: '2026-12-03', sheet_customer_code: 'R-123', sheet_customer_name: 'Μαρία',
     sheet_contact: 'Ειρήνη', sheet_reason: 'Λεπτομερής λόγος', sheet_action: 'Επιστροφή',
-    sheet_observations: 'Σημείωση', sheet_row_color: 'none',
+    sheet_row_color: 'none',
   })
   assert.equal(parsed[1].sheet_row_color, 'green')
   assert.equal(buildSheetTitle(parsed[0]), 'R-123 · Μαρία')
@@ -25,6 +25,8 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   const service = workbook.addWorksheet('Service')
   service.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια'])
   assert.deepEqual(parseSheetWorksheet(service), [])
+  returns.getRow(2).getCell(7).value = 'Κρυφό περιεχόμενο'
+  assert.throws(() => parseSheetWorksheet(returns), /Μετέφερέ τες στις σημειώσεις/)
 })
 
 test('does not silently import an unrelated spreadsheet', () => {

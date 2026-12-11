@@ -5,7 +5,6 @@ export const SHEET_FIELDS = [
   ['sheet_contact', 'Ποιος μίλησε'],
   ['sheet_reason', 'Αιτιολογία επιστροφής'],
   ['sheet_action', 'Ενέργεια'],
-  ['sheet_observations', 'Παρατηρήσεις'],
 ]
 
 const HEADER_ALIASES = {
@@ -99,8 +98,12 @@ export function parseSheetWorksheet(worksheet) {
   const rows = []
   for (let rowNumber = headerRow + 1; rowNumber <= worksheet.rowCount; rowNumber += 1) {
     const excelRow = worksheet.getRow(rowNumber)
+    if (columns.sheet_observations && cellText(excelRow.getCell(columns.sheet_observations))) {
+      throw new Error(`Στο φύλλο «${worksheet.name}» υπάρχουν Παρατηρήσεις στη γραμμή ${rowNumber}. Μετέφερέ τες στις σημειώσεις πριν την εισαγωγή.`)
+    }
     const row = Object.fromEntries(SHEET_FIELDS.map(([field]) => [field, null]))
     for (const [field, column] of Object.entries(columns)) {
+      if (field === 'sheet_observations') continue
       row[field] = field === 'sheet_date'
         ? cellDate(excelRow.getCell(column))
         : cellText(excelRow.getCell(column)) || null

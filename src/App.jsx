@@ -3,7 +3,7 @@ import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 import { enable } from '@tauri-apps/plugin-autostart'
 import logo from './assets/logo.png'
 import taskCompleteSoundFile from './assets/sounds/task-complete.mp3'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, closestCenter, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core'
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -16,6 +16,7 @@ import { mergeNoteSnapshot, mergeTaskSnapshot, upsertTaskRows } from './realtime
 import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermissions'
 import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
+import { normalizeSheetContactName } from './sheetSort'
 import './App.css'
 
 import { isTauri } from '@tauri-apps/api/core'
@@ -1340,6 +1341,7 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const [tasks, setTasks] = useState([])
   const [allTasks, setAllTasks] = useState([])
   const [noteCountsByTask, setNoteCountsByTask] = useState({})
+  const [sheetContactState, setSheetContactState] = useState({ ownerId: null, names: [] })
 
   const [loadingLists, setLoadingLists] = useState(true)
   const [loadingTasks, setLoadingTasks] = useState(false)
@@ -3340,6 +3342,51 @@ const syncText = useMemo(() => {
   }, [allTasks])
 
   const isSheetList = lists.find((list) => String(list.id) === String(selectedList?.id))?.view_mode === 'sheet'
+  const sheetContacts = sheetContactState.ownerId === selectedList?.owner_user_id ? sheetContactState.names : []
+
+  const fetchSheetContacts = useCallback(async (ownerId) => {
+    if (!ownerId) return []
+    const { data, error } = await supabase.from('sheet_contacts')
+      .select('name').eq('owner_user_id', ownerId).order('name')
+    if (error) {
+      console.error('Σφάλμα φόρτωσης ονομάτων:', error)
+      setSyncStatus('error')
+      return []
+    }
+    const names = (data || []).map((row) => row.name)
+    setSheetContactState({ ownerId, names })
+    return names
+  }, [])
+
+  useEffect(() => {
+    if (session?.user?.id && isSheetList && selectedList?.owner_user_id) {
+      void fetchSheetContacts(selectedList.owner_user_id)
+    }
+  }, [session?.user?.id, isSheetList, selectedList?.owner_user_id, fetchSheetContacts])
+
+  async function handleCreateSheetContact(rawName) {
+    const name = normalizeSheetContactName(rawName)
+    if (!name || name.length > 80) throw new Error('Συμπλήρωσε όνομα έως 80 χαρακτήρες.')
+    if (!selectedList?.owner_user_id || isOffline) throw new Error('Δεν υπάρχει σύνδεση για αποθήκευση.')
+    const ownerId = selectedList.owner_user_id
+    const { data, error } = await supabase.from('sheet_contacts')
+      .insert({ owner_user_id: ownerId, name }).select('name').single()
+    if (error) {
+      if (error.code === '23505') {
+        const names = await fetchSheetContacts(ownerId)
+        return names.find((option) => normalizeSheetContactName(option) === name) || name
+      }
+      console.error('Σφάλμα προσθήκης ονόματος:', error)
+      throw new Error('Το όνομα δεν αποθηκεύτηκε. Δοκίμασε ξανά.')
+    }
+    setSheetContactState((prev) => ({
+      ownerId,
+      names: [...new Set([...(prev.ownerId === ownerId ? prev.names : []), data.name])]
+        .sort((a, b) => a.localeCompare(b, 'el')),
+    }))
+    return data.name
+  }
+
   function sameListViewMode(sourceListId, targetListId) {
     const source = lists.find((list) => String(list.id) === String(sourceListId))?.view_mode || 'standard'
     const target = lists.find((list) => String(list.id) === String(targetListId))?.view_mode || 'standard'
@@ -5700,11 +5747,12 @@ await saveTaskPositions(reorderedTasks)
     setTasks((prev) => sortTasks(upsertTaskRows(prev, [data]), currentSortMode, currentSortDirection))
     setAllTasks((prev) => upsertTaskRows(prev, [data]))
     markSynced()
+    return data.id
   }
 
   async function handleSaveSheetField(task, field, value) {
     if (isOffline || !sameListViewMode(task.list_id, selectedList?.id) || !isSheetList) return
-    const allowed = ['sheet_date', 'sheet_customer_code', 'sheet_customer_name', 'sheet_contact', 'sheet_reason', 'sheet_action', 'sheet_observations', 'sheet_row_color']
+    const allowed = ['sheet_date', 'sheet_customer_code', 'sheet_customer_name', 'sheet_contact', 'sheet_reason', 'sheet_action', 'sheet_row_color']
     if (!allowed.includes(field)) return
     const oldTask = pendingSheetEditsRef.current.get(task.id) || snapshotTaskEverywhere(task.id)
     if (!oldTask) return
@@ -8807,13 +8855,18 @@ style={
   </div>
 ) : isSheetList ? (
   <SheetTaskTable
+    key={selectedList.id}
     tasks={visibleTasks}
+    listId={selectedList.id}
     listName={selectedList.name}
+    contacts={sheetContacts}
     activeTaskId={activeTask?.id}
     isOffline={isOffline}
     onAdd={handleAddSheetRow}
     onSave={handleSaveSheetField}
     onImport={handleImportSheetRows}
+    onCreateContact={handleCreateSheetContact}
+    onRefreshContacts={() => fetchSheetContacts(selectedList.owner_user_id)}
     onOpen={(task) => handleTaskClick(task, { shiftKey: false, ctrlKey: false, metaKey: false })}
     onDelete={handleDeleteOneTask}
     onToggle={handleToggleCompleted}

@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { SHEET_FIELDS, getSheetRowKey, readSheetWorkbook } from './sheetImport'
+import { SHEET_SORT_OPTIONS, sortSheetTasks } from './sheetSort'
 import './SheetTaskTable.css'
 
 function SheetCell({ task, field, label, onSave, disabled }) {
@@ -36,14 +37,50 @@ function SheetCell({ task, field, label, onSave, disabled }) {
     : <input {...common} type={field === 'sheet_date' ? 'date' : 'text'} />
 }
 
-export default function SheetTaskTable({ tasks, listName, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport }) {
+function ContactCell({ task, contacts, onSave, onCreate, onRefresh, disabled, label }) {
+  const value = task.sheet_contact || ''
+  const hasSavedOption = contacts.includes(value)
+
+  async function change(event) {
+    if (event.target.value !== '__new__') {
+      onSave(task, 'sheet_contact', event.target.value || null)
+      return
+    }
+    const entered = window.prompt('Όνομα νέου υπευθύνου:')
+    if (entered === null) return
+    try {
+      const name = await onCreate(entered)
+      if (name) onSave(task, 'sheet_contact', name)
+    } catch (error) {
+      window.alert(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
+    }
+  }
+
+  return <select value={value} onChange={change} onFocus={onRefresh} disabled={disabled} aria-label={label}>
+    <option value="">Επίλεξε όνομα</option>
+    {value && !hasSavedOption && <option value={value}>{value}</option>}
+    {contacts.map((name) => <option value={name} key={name}>{name}</option>)}
+    <option value="__new__">+ Νέο όνομα…</option>
+  </select>
+}
+
+function savedSortMode(listId) {
+  try {
+    const value = localStorage.getItem(`sheet-sort:${listId}`)
+    return SHEET_SORT_OPTIONS.some(([mode]) => mode === value) ? value : 'position'
+  } catch { return 'position' }
+}
+
+export default function SheetTaskTable({ tasks, listId, listName, contacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
   const [importing, setImporting] = useState(false)
+  const [sortMode, setSortMode] = useState(() => savedSortMode(listId))
+  const [newRowId, setNewRowId] = useState(null)
+  const rootRef = useRef(null)
   const fileInput = useRef(null)
-  const ordered = useMemo(() => [...tasks].sort((a, b) =>
-    (Number(a.position) || 0) - (Number(b.position) || 0) || a.id - b.id), [tasks])
+  const ordered = useMemo(() => sortSheetTasks(tasks, sortMode), [tasks, sortMode])
   const importedRows = useMemo(() => workbookSheets?.[sheetIndex]?.rows || [], [workbookSheets, sheetIndex])
   const existingKeys = useMemo(() => new Set(tasks.map(getSheetRowKey)), [tasks])
   const newRows = useMemo(() => {
@@ -55,6 +92,27 @@ export default function SheetTaskTable({ tasks, listName, activeTaskId, isOfflin
       return true
     })
   }, [importedRows, existingKeys])
+
+  useEffect(() => {
+    if (newRowId == null || !ordered.some((task) => task.id === newRowId)) return
+    const frame = requestAnimationFrame(() => {
+      const scrollArea = rootRef.current?.closest('.main-scroll-area')
+      scrollArea?.scrollTo({ top: scrollArea.scrollHeight, behavior: 'smooth' })
+      setNewRowId(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [newRowId, ordered])
+
+  async function addRow() {
+    const id = await onAdd()
+    if (id != null) setNewRowId(id)
+  }
+
+  function changeSort(event) {
+    const next = event.target.value
+    setSortMode(next)
+    try { localStorage.setItem(`sheet-sort:${listId}`, next) } catch { /* local preference unavailable */ }
+  }
 
   async function pickExcel(event) {
     const file = event.target.files?.[0]
@@ -90,13 +148,16 @@ export default function SheetTaskTable({ tasks, listName, activeTaskId, isOfflin
   }
 
   return (
-    <div className="sheet-view">
+    <div className="sheet-view" ref={rootRef}>
       <div className="sheet-toolbar">
-        <span>Γραμμές: {ordered.length} · Αρίθμηση με τη σειρά των γραμμών</span>
+        <label className="sheet-sort-control">Ταξινόμηση <select value={sortMode} onChange={changeSort} aria-label="Ταξινόμηση πίνακα">
+          {SHEET_SORT_OPTIONS.map(([mode, label]) => <option value={mode} key={mode}>{label}</option>)}
+        </select></label>
+        <span className="sheet-row-count">Γραμμές: {ordered.length}</span>
         <div className="sheet-toolbar-buttons">
           <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
           <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
-          <button type="button" className="sheet-primary" onClick={onAdd} disabled={isOffline || importing}>+ Νέα γραμμή</button>
+          <button type="button" className="sheet-primary" onClick={addRow} disabled={isOffline || importing}>+ Νέα γραμμή</button>
         </div>
       </div>
       {importError && <p className="sheet-error" role="alert">{importError}</p>}
@@ -121,10 +182,12 @@ export default function SheetTaskTable({ tasks, listName, activeTaskId, isOfflin
         <table className="sheet-table">
           <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ενέργειες</th></tr></thead>
           <tbody>
-            {ordered.map((task, index) => <tr key={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
+            {ordered.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
               {SHEET_FIELDS.map(([field, label]) => <td data-label={label} key={field} className={`sheet-cell-${field}`}>
-                <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />
+                {field === 'sheet_contact'
+                  ? <ContactCell task={task} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
+                  : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
               <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
                 <button type="button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες">Σημειώσεις{task.notes_count ? ` (${task.notes_count})` : ''}</button>
