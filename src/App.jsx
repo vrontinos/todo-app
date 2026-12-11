@@ -1259,6 +1259,12 @@ async function confirmAction(message) {
   const [authLoading, setAuthLoading] = useState(true)
   const [bulkProgress, setBulkProgress] = useState(null)
   const [bulkDeleteNotice, setBulkDeleteNotice] = useState(null)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [trashRows, setTrashRows] = useState([])
+  const [trashLoading, setTrashLoading] = useState(false)
+  const [trashHasMore, setTrashHasMore] = useState(false)
+  const [trashError, setTrashError] = useState('')
+  const [trashRestoringId, setTrashRestoringId] = useState(null)
 
   const [authMode, setAuthMode] = useState('signin')
   const [showCompletedTasks, setShowCompletedTasks] = useState(true)
@@ -2600,6 +2606,8 @@ function handleOffline() {
       setEditingNoteValue('')
       setLastEditorEmail('')
       setPendingInvites([])
+      setTrashOpen(false)
+      setTrashRows([])
       setSyncStatus('connecting')
       setLastSyncAt(null)
       return
@@ -3515,6 +3523,11 @@ const syncText = useMemo(() => {
       const mainHasFocus = document.activeElement === mainRef.current
 
       if (event.key === 'Escape') {
+        if (trashOpen) {
+          setTrashOpen(false)
+          return
+        }
+
         if (shareModalList) {
           closeShareModal()
           return
@@ -3668,6 +3681,7 @@ const syncText = useMemo(() => {
     visibleTasks,
     shareModalList,
     openNoteImageUrl,
+    trashOpen,
   ])
 
   async function fetchLists(updateStatus = true) {
@@ -3802,6 +3816,7 @@ async function fetchTasksPage(buildQuery) {
   supabase
     .from('tasks')
     .select('*')
+    .is('deleted_at', null)
     .order('list_id', { ascending: true })
     .order('position', { ascending: true })
     .order('id', { ascending: true })
@@ -3892,6 +3907,7 @@ const { data, error } = await fetchTasksPage(() =>
   supabase
     .from('tasks')
     .select('*')
+    .is('deleted_at', null)
     .eq('list_id', listId)
     .order('position', { ascending: true })
     .order('id', { ascending: true })
@@ -4447,7 +4463,7 @@ function applyTaskRealtimePayload(payload) {
   const currentSelectedListId = selectedListRef.current?.id ?? null
   const activeEditingNoteId = editingNoteIdRef.current
 
-  if (eventType === 'DELETE') {
+  if (eventType === 'DELETE' || newRow?.deleted_at) {
     setTasks((prev) => prev.filter((t) => t.id !== changedTaskId))
 
     setAllTasks((prev) => prev.filter((t) => t.id !== changedTaskId))
@@ -6616,8 +6632,8 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
 
     const label =
       selectedTasks.length === 1
-        ? 'Να διαγραφεί η επιλεγμένη εργασία;'
-        : `Να διαγραφούν ${selectedTasks.length} επιλεγμένες εργασίες;`
+        ? 'Να μεταφερθεί η επιλεγμένη εργασία στον Κάδο για 30 ημέρες;'
+        : `Να μεταφερθούν ${selectedTasks.length} επιλεγμένες εργασίες στον Κάδο για 30 ημέρες;`
 
     if (!(await confirmAction(label))) return
     if (bulkDeleteInProgressRef.current) return
@@ -6651,8 +6667,6 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
           }
         },
       )
-      requestNoteImageCleanup()
-
       const loadedTasks = await fetchAllTasks(false)
       const currentListId = selectedListRef.current?.id
       const loadedList = currentListId ? await fetchTasks(currentListId, false, false) : []
@@ -6667,11 +6681,10 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
       }
 
       setSelectionAnchorId(null)
-      setBulkDeleteNotice({ type: 'success', text: `Διαγράφηκαν ${confirmed} εργασίες.` })
+      setBulkDeleteNotice({ type: 'success', text: `Μεταφέρθηκαν ${confirmed} εργασίες στον Κάδο. Μπορείς να τις επαναφέρεις για 30 ημέρες.` })
       markSynced()
     } catch (error) {
       console.error('Σφάλμα μαζικής διαγραφής:', error)
-      if (error.confirmed > 0) requestNoteImageCleanup()
       const confirmed = error.confirmed || 0
       const currentListId = selectedListRef.current?.id
       const [loadedTasks] = await Promise.all([
@@ -6966,7 +6979,7 @@ const { error: firstError } = await supabase
   const task = allTasks.find((t) => t.id === taskId)
 
   if (!skipConfirm) {
-    if (!(await confirmAction(`Να διαγραφεί η εργασία "${task?.title || ''}";`))) return
+    if (!(await confirmAction(`Να μεταφερθεί η εργασία "${task?.title || ''}" στον Κάδο για 30 ημέρες;`))) return
   }
 
   const oldTasks = [...tasks]
@@ -6987,9 +7000,11 @@ const { error: firstError } = await supabase
 
   markSaving()
 
-  const { error } = await supabase.from('tasks').delete().eq('id', taskId)
+  const { data: deletedCount, error } = await supabase.rpc('delete_tasks_atomic', {
+    p_task_ids: [taskId],
+  })
 
-  if (error) {
+  if (error || Number(deletedCount) !== 1) {
     console.error('Σφάλμα διαγραφής εργασίας:', error)
     setTasks(oldTasks)
     setAllTasks(oldAllTasks)
@@ -6997,11 +7012,64 @@ const { error: firstError } = await supabase
     setSyncStatus('error')
     return
   }
-  requestNoteImageCleanup()
-
   closeContextMenu()
+  setBulkDeleteNotice({ type: 'success', text: 'Η εργασία μεταφέρθηκε στον Κάδο. Μπορείς να την επαναφέρεις για 30 ημέρες.' })
   markSynced()
 }
+
+  async function fetchTrashPage(offset = 0) {
+    if (!session?.user?.id) return
+    setTrashLoading(true)
+    setTrashError('')
+    const { data, error } = await supabase.rpc('list_trashed_tasks', {
+      p_limit: 51,
+      p_offset: offset,
+    })
+    if (error) {
+      console.error('Σφάλμα φόρτωσης Κάδου:', error)
+      setTrashError('Δεν μπόρεσα να φορτώσω τον Κάδο. Δοκίμασε ξανά.')
+    } else {
+      const page = (data || []).slice(0, 50)
+      setTrashRows((previous) => offset === 0 ? page : [...previous, ...page])
+      setTrashHasMore((data || []).length > 50)
+    }
+    setTrashLoading(false)
+  }
+
+  function openTrash() {
+    setTrashOpen(true)
+    setTrashRows([])
+    setTrashHasMore(false)
+    fetchTrashPage(0)
+  }
+
+  async function restoreTaskFromTrash(taskId) {
+    if (isOffline || trashRestoringId !== null) return
+    setTrashRestoringId(taskId)
+    setTrashError('')
+    const { data, error } = await supabase.rpc('restore_trashed_task', { p_task_id: taskId })
+    if (error || String(data) !== String(taskId)) {
+      console.error('Σφάλμα επαναφοράς εργασίας:', error)
+      setTrashError('Δεν μπόρεσα να επαναφέρω την εργασία. Δοκίμασε ξανά.')
+      setTrashRestoringId(null)
+      return
+    }
+
+    setTrashRows((previous) => previous.filter((row) => row.task_id !== taskId))
+    const listId = selectedListRef.current?.id
+    const [allLoaded, listLoaded] = await Promise.all([
+      fetchAllTasks(false),
+      listId ? fetchTasks(listId, false, false) : Promise.resolve([]),
+      fetchTaskNoteCounts(false),
+    ])
+    if (!allLoaded || !listLoaded) {
+      setTrashError('Η εργασία επανήλθε, αλλά η ανανέωση δεν ολοκληρώθηκε. Ανανέωσε τη σελίδα.')
+    } else {
+      markSynced()
+      await fetchTrashPage(0)
+    }
+    setTrashRestoringId(null)
+  }
 
   async function handleMoveTaskToList(task, targetList) {
     if (!task || !targetList || isOffline) return
@@ -8170,6 +8238,38 @@ async function handleDeleteNote(noteId, skipConfirm = false) {
 
   return (
   <>
+    {trashOpen && (
+      <div className="trash-backdrop" onClick={() => setTrashOpen(false)}>
+        <section className="trash-dialog" role="dialog" aria-modal="true" aria-label="Κάδος εργασιών" onClick={(event) => event.stopPropagation()}>
+          <div className="trash-header">
+            <h2>Κάδος εργασιών</h2>
+            <button type="button" className="theme-toggle" aria-label="Κλείσιμο Κάδου" onClick={() => setTrashOpen(false)}>✕</button>
+          </div>
+          <p className="trash-hint">Οι εργασίες, οι σημειώσεις και οι φωτογραφίες τους επαναφέρονται για 30 ημέρες. Έπειτα διαγράφονται αυτόματα.</p>
+          {trashError && <p className="trash-error" role="alert">{trashError}</p>}
+          <div className="trash-list">
+            {!trashLoading && trashRows.length === 0 && !trashError && <p className="trash-empty">Ο Κάδος είναι άδειος.</p>}
+            {trashRows.map((row) => (
+              <div className="trash-row" key={row.task_id}>
+                <div className="trash-row-info">
+                  <strong>{row.title}</strong>
+                  <span>{row.list_name} · {new Date(row.deleted_at).toLocaleString('el-GR')}</span>
+                </div>
+                {row.can_restore && (
+                  <button type="button" className="trash-restore" disabled={isOffline || trashRestoringId !== null} onClick={() => restoreTaskFromTrash(row.task_id)}>
+                    {trashRestoringId === row.task_id ? 'Επαναφορά…' : 'Επαναφορά'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="trash-footer">
+            {trashHasMore && <button type="button" className="theme-toggle" disabled={trashLoading} onClick={() => fetchTrashPage(trashRows.length)}>Περισσότερα</button>}
+            <button type="button" className="theme-toggle" disabled={trashLoading} onClick={() => fetchTrashPage(0)}>{trashLoading ? 'Φόρτωση…' : 'Ανανέωση'}</button>
+          </div>
+        </section>
+      </div>
+    )}
     {isAdminLogsOpen && isAdminLogsUser && (
       <AdminLogsPanel
   onDownloadTask={downloadAdminLogsCsv}
@@ -8304,6 +8404,8 @@ async function handleDeleteNote(noteId, skipConfirm = false) {
   >
     {theme === 'light' ? 'Dark' : 'Light'}
   </button>
+
+  <button className="theme-toggle" type="button" onClick={openTrash} title="Πρόσφατα διαγραμμένες εργασίες">Κάδος</button>
 
   {isAdminLogsUser && (
     <button
