@@ -1,10 +1,10 @@
-1. Δημιούργησε λογαριασμό στο Resend και πάρε API key.
-2. Στο Supabase Dashboard πήγαινε Edge Functions -> Secrets και πρόσθεσε:
+Ειδοποιήσεις για κοινοποίηση λιστών
+
+1. Επαλήθευσε ένα domain στο Resend για να στέλνεις προσκλήσεις σε άλλους χρήστες.
+   Το onboarding@resend.dev επιτρέπεται μόνο για δοκιμές προς το email του λογαριασμού Resend.
+2. Στο Supabase Dashboard > Edge Functions > Secrets όρισε:
    RESEND_API_KEY=το_api_key_σου
-   INVITE_FROM_EMAIL=Task App <onboarding@resend.dev>
-   ή verified sender/domain από το Resend.
-3. Δημιούργησε Edge Function με όνομα send-list-invite-email και βάλε μέσα το αρχείο supabase/functions/send-list-invite-email/index.ts.
-4. Deploy τη function.
-5. Αντικατέστησε το src/App.jsx με το App_invite_email.jsx.
-6. Κάνε restart το frontend.
-7. Δοκίμασε share σε ένα email που δεν έχει λογαριασμό. Θα γραφτεί invite στο list_invites και θα σταλεί email με link προς την εφαρμογή.
+   INVITE_FROM_EMAIL=ToDo Vrontinos <notifications@το-επαληθευμένο-domain-σου>
+3. Η Edge Function send-list-invite-email πρέπει να είναι ενεργή. Δοκίμασε μία νέα πρόσκληση και έλεγξε ότι εστάλη email.
+
+Η πρόσκληση αποθηκεύεται ακόμη κι αν αποτύχει το email. Ο παραλήπτης μπορεί να συνδεθεί στην εφαρμογή, να δει τις εκκρεμείς προσκλήσεις και να πατήσει «Αποδοχή». Η αποστολή email για ήδη εκκρεμή πρόσκληση δεν επαναλαμβάνεται αυτόματα.
