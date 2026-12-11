@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SHEET_FIELDS, getSheetRowKey, readSheetWorkbook } from './sheetImport'
-import { SHEET_SORT_OPTIONS, sortSheetTasks } from './sheetSort'
+import { sortSheetTasks } from './sheetSort'
 import { groupCompletedSheetTasks } from './sheetCompletion'
 import { formatSheetDate, parseSheetDateInput } from './sheetDate'
 import './SheetTaskTable.css'
@@ -69,7 +69,7 @@ function SheetCell({ task, field, label, onSave, disabled }) {
     : <input {...common} type="text" />
 }
 
-function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label, placeholder = 'Επίλεξε όνομα' }) {
+function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label, role = 'contact', placeholder = 'Επίλεξε όνομα' }) {
   const value = task[field] || ''
   const hasSavedOption = contacts.includes(value)
 
@@ -81,7 +81,7 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
     const entered = window.prompt('Όνομα νέου υπευθύνου:')
     if (entered === null) return
     try {
-      const name = await onCreate(entered)
+      const name = await onCreate(entered, role)
       if (name) onSave(task, field, name)
     } catch (error) {
       window.alert(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
@@ -96,19 +96,11 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
   </select>
 }
 
-function savedSortMode(listId) {
-  try {
-    const value = localStorage.getItem(`sheet-sort:${listId}`)
-    return SHEET_SORT_OPTIONS.some(([mode]) => mode === value) ? value : 'position'
-  } catch { return 'position' }
-}
-
-export default function SheetTaskTable({ tasks, listId, listName, completedSources, ownerId, contacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
+export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
   const [importing, setImporting] = useState(false)
-  const [sortMode, setSortMode] = useState(() => savedSortMode(listId))
   const [newRowId, setNewRowId] = useState(null)
   const [newRowOpen, setNewRowOpen] = useState(false)
   const [newContact, setNewContact] = useState('')
@@ -116,7 +108,7 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
   const [newRowError, setNewRowError] = useState('')
   const rootRef = useRef(null)
   const fileInput = useRef(null)
-  const ordered = useMemo(() => sortSheetTasks(tasks, sortMode), [tasks, sortMode])
+  const ordered = useMemo(() => sortSheetTasks(tasks), [tasks])
   const completedView = Array.isArray(completedSources)
   const groups = completedView
     ? groupCompletedSheetTasks(ordered, completedSources, ownerId)
@@ -176,12 +168,6 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
     }
   }
 
-  function changeSort(event) {
-    const next = event.target.value
-    setSortMode(next)
-    try { localStorage.setItem(`sheet-sort:${listId}`, next) } catch { /* local preference unavailable */ }
-  }
-
   async function pickExcel(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -218,9 +204,6 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
   return (
     <div className="sheet-view" ref={rootRef}>
       <div className="sheet-toolbar">
-        <label className="sheet-sort-control">Ταξινόμηση <select value={sortMode} onChange={changeSort} aria-label="Ταξινόμηση πίνακα">
-          {SHEET_SORT_OPTIONS.map(([mode, label]) => <option value={mode} key={mode}>{label}</option>)}
-        </select></label>
         <span className="sheet-row-count">Γραμμές: {ordered.length}</span>
         {!completedView && <div className="sheet-toolbar-buttons">
           <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
@@ -286,7 +269,7 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>
                   </button>
                   <div className="sheet-finish-controls">
-                    <ContactCell task={task} field="sheet_completed_by" contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος ολοκλήρωσε, γραμμή ${index + 1}`} placeholder="Ολοκλήρωσε…" />
+                    <ContactCell task={task} field="sheet_completed_by" contacts={completionContacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος ολοκλήρωσε, γραμμή ${index + 1}`} role="completion" placeholder="Ολοκλήρωσε…" />
                     <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
                   </div>
                 </div>

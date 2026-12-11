@@ -16,7 +16,7 @@ import { mergeNoteSnapshot, mergeTaskSnapshot, upsertTaskRows } from './realtime
 import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermissions'
 import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
-import { normalizeSheetContactName } from './sheetSort'
+import { groupSheetStaff, normalizeSheetContactName } from './sheetSort'
 import { getLocalSheetDate, getMissingCompletionStaff, getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
 import './App.css'
 
@@ -1342,7 +1342,7 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const [tasks, setTasks] = useState([])
   const [allTasks, setAllTasks] = useState([])
   const [noteCountsByTask, setNoteCountsByTask] = useState({})
-  const [sheetContactState, setSheetContactState] = useState({ ownerId: null, names: [] })
+  const [sheetContactState, setSheetContactState] = useState({ ownerId: null, contact: [], completion: [] })
 
   const [loadingLists, setLoadingLists] = useState(true)
   const [loadingTasks, setLoadingTasks] = useState(false)
@@ -3344,19 +3344,20 @@ const syncText = useMemo(() => {
 
   const selectedListDetails = lists.find((list) => String(list.id) === String(selectedList?.id)) || selectedList
   const isSheetList = selectedListDetails?.view_mode === 'sheet'
-  const sheetContacts = sheetContactState.ownerId === selectedList?.owner_user_id ? sheetContactState.names : []
+  const sheetContacts = sheetContactState.ownerId === selectedList?.owner_user_id
+    ? sheetContactState : { contact: [], completion: [] }
 
   const fetchSheetContacts = useCallback(async (ownerId) => {
-    if (!ownerId) return []
+    if (!ownerId) return groupSheetStaff([])
     const { data, error } = await supabase.from('sheet_contacts')
-      .select('name').eq('owner_user_id', ownerId).order('name')
+      .select('name, staff_role').eq('owner_user_id', ownerId).order('name')
     if (error) {
       console.error('Σφάλμα φόρτωσης ονομάτων:', error)
       setSyncStatus('error')
-      return []
+      return groupSheetStaff([])
     }
-    const names = (data || []).map((row) => row.name)
-    setSheetContactState({ ownerId, names })
+    const names = groupSheetStaff(data || [])
+    setSheetContactState({ ownerId, ...names })
     return names
   }, [])
 
@@ -3366,24 +3367,27 @@ const syncText = useMemo(() => {
     }
   }, [session?.user?.id, isSheetList, selectedList?.owner_user_id, fetchSheetContacts])
 
-  async function handleCreateSheetContact(rawName) {
+  async function handleCreateSheetContact(rawName, role = 'contact') {
     const name = normalizeSheetContactName(rawName)
     if (!name || name.length > 80) throw new Error('Συμπλήρωσε όνομα έως 80 χαρακτήρες.')
+    if (!['contact', 'completion'].includes(role)) throw new Error('Μη έγκυρο τμήμα.')
     if (!selectedList?.owner_user_id || isOffline) throw new Error('Δεν υπάρχει σύνδεση για αποθήκευση.')
     const ownerId = selectedList.owner_user_id
     const { data, error } = await supabase.from('sheet_contacts')
-      .insert({ owner_user_id: ownerId, name }).select('name').single()
+      .insert({ owner_user_id: ownerId, name, staff_role: role }).select('name').single()
     if (error) {
       if (error.code === '23505') {
         const names = await fetchSheetContacts(ownerId)
-        return names.find((option) => normalizeSheetContactName(option) === name) || name
+        return names[role].find((option) => normalizeSheetContactName(option) === name) || name
       }
       console.error('Σφάλμα προσθήκης ονόματος:', error)
       throw new Error('Το όνομα δεν αποθηκεύτηκε. Δοκίμασε ξανά.')
     }
     setSheetContactState((prev) => ({
       ownerId,
-      names: [...new Set([...(prev.ownerId === ownerId ? prev.names : []), data.name])]
+      contact: prev.ownerId === ownerId ? prev.contact : [],
+      completion: prev.ownerId === ownerId ? prev.completion : [],
+      [role]: [...new Set([...(prev.ownerId === ownerId ? prev[role] : []), data.name])]
         .sort((a, b) => a.localeCompare(b, 'el')),
     }))
     return data.name
@@ -8989,11 +8993,11 @@ style={
   <SheetTaskTable
     key={selectedList.id}
     tasks={visibleTasks}
-    listId={selectedList.id}
     listName={selectedList.name}
     completedSources={selectedListDetails?.sheet_role === 'completed' ? lists : null}
     ownerId={selectedList.owner_user_id}
-    contacts={sheetContacts}
+    contacts={sheetContacts.contact}
+    completionContacts={sheetContacts.completion}
     activeTaskId={activeTask?.id}
     isOffline={isOffline}
     onAdd={handleAddSheetRow}
