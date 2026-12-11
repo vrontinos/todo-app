@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SHEET_FIELDS, getSheetRowKey, readSheetWorkbook } from './sheetImport'
 import { SHEET_SORT_OPTIONS, sortSheetTasks } from './sheetSort'
+import { groupCompletedSheetTasks } from './sheetCompletion'
 import './SheetTaskTable.css'
 
 function SheetCell({ task, field, label, onSave, disabled }) {
@@ -71,7 +72,7 @@ function savedSortMode(listId) {
   } catch { return 'position' }
 }
 
-export default function SheetTaskTable({ tasks, listId, listName, contacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
+export default function SheetTaskTable({ tasks, listId, listName, completedSources, ownerId, contacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onCreateContact, onRefreshContacts }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
@@ -81,6 +82,10 @@ export default function SheetTaskTable({ tasks, listId, listName, contacts, acti
   const rootRef = useRef(null)
   const fileInput = useRef(null)
   const ordered = useMemo(() => sortSheetTasks(tasks, sortMode), [tasks, sortMode])
+  const completedView = Array.isArray(completedSources)
+  const groups = completedView
+    ? groupCompletedSheetTasks(ordered, completedSources, ownerId)
+    : [{ key: 'all', title: null, tasks: ordered }]
   const importedRows = useMemo(() => workbookSheets?.[sheetIndex]?.rows || [], [workbookSheets, sheetIndex])
   const existingKeys = useMemo(() => new Set(tasks.map(getSheetRowKey)), [tasks])
   const newRows = useMemo(() => {
@@ -154,11 +159,11 @@ export default function SheetTaskTable({ tasks, listId, listName, contacts, acti
           {SHEET_SORT_OPTIONS.map(([mode, label]) => <option value={mode} key={mode}>{label}</option>)}
         </select></label>
         <span className="sheet-row-count">Γραμμές: {ordered.length}</span>
-        <div className="sheet-toolbar-buttons">
+        {!completedView && <div className="sheet-toolbar-buttons">
           <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
           <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
           <button type="button" className="sheet-primary" onClick={addRow} disabled={isOffline || importing}>+ Νέα γραμμή</button>
-        </div>
+        </div>}
       </div>
       {importError && <p className="sheet-error" role="alert">{importError}</p>}
       {workbookSheets && (
@@ -179,10 +184,12 @@ export default function SheetTaskTable({ tasks, listId, listName, contacts, acti
         </div>
       )}
       <div className="sheet-table-scroll">
+        {groups.map((group) => <section className="sheet-group" key={group.key} aria-label={group.title || 'Γραμμές'}>
+        {group.title && <h3 className="sheet-group-title">{group.title} <span>{group.tasks.length}</span></h3>}
         <table className="sheet-table">
           <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ενέργειες</th></tr></thead>
           <tbody>
-            {ordered.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
+            {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
               {SHEET_FIELDS.map(([field, label]) => <td data-label={label} key={field} className={`sheet-cell-${field}`}>
                 {field === 'sheet_contact'
@@ -208,7 +215,8 @@ export default function SheetTaskTable({ tasks, listId, listName, contacts, acti
             </tr>)}
           </tbody>
         </table>
-        {!ordered.length && <p className="sheet-empty">Δεν υπάρχουν γραμμές. Πάτησε «Νέα γραμμή» ή «Εισαγωγή Excel».</p>}
+        {!group.tasks.length && <p className="sheet-empty">{completedView ? 'Δεν υπάρχουν ολοκληρωμένες γραμμές.' : 'Δεν υπάρχουν γραμμές. Πάτησε «Νέα γραμμή» ή «Εισαγωγή Excel».'}</p>}
+        </section>)}
       </div>
     </div>
   )

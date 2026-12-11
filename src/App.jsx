@@ -17,6 +17,7 @@ import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermiss
 import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
 import { normalizeSheetContactName } from './sheetSort'
+import { getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
 import './App.css'
 
 import { isTauri } from '@tauri-apps/api/core'
@@ -3341,7 +3342,8 @@ const syncText = useMemo(() => {
     return counts
   }, [allTasks])
 
-  const isSheetList = lists.find((list) => String(list.id) === String(selectedList?.id))?.view_mode === 'sheet'
+  const selectedListDetails = lists.find((list) => String(list.id) === String(selectedList?.id)) || selectedList
+  const isSheetList = selectedListDetails?.view_mode === 'sheet'
   const sheetContacts = sheetContactState.ownerId === selectedList?.owner_user_id ? sheetContactState.names : []
 
   const fetchSheetContacts = useCallback(async (ownerId) => {
@@ -3388,9 +3390,12 @@ const syncText = useMemo(() => {
   }
 
   function sameListViewMode(sourceListId, targetListId) {
-    const source = lists.find((list) => String(list.id) === String(sourceListId))?.view_mode || 'standard'
-    const target = lists.find((list) => String(list.id) === String(targetListId))?.view_mode || 'standard'
-    return source === target
+    const source = lists.find((list) => String(list.id) === String(sourceListId))
+    const target = lists.find((list) => String(list.id) === String(targetListId))
+    if (source?.sheet_role === 'completed' || target?.sheet_role === 'completed') {
+      return String(sourceListId) === String(targetListId)
+    }
+    return (source?.view_mode || 'standard') === (target?.view_mode || 'standard')
   }
 
   const visibleTasks = useMemo(() => {
@@ -5725,7 +5730,7 @@ await saveTaskPositions(reorderedTasks)
   }
 
   async function handleAddSheetRow() {
-    if (!selectedList || !isSheetList || isOffline) return
+    if (!selectedList || !isSheetList || selectedListDetails?.sheet_role === 'completed' || isOffline) return
     markSaving()
     const now = new Date().toISOString()
     const { data, error } = await supabase.from('tasks').insert({
@@ -5793,7 +5798,7 @@ await saveTaskPositions(reorderedTasks)
   }
 
   async function handleImportSheetRows(rows) {
-    if (!selectedList || !isSheetList || isOffline) throw new Error('Δεν είναι διαθέσιμη η εισαγωγή.')
+    if (!selectedList || !isSheetList || selectedListDetails?.sheet_role === 'completed' || isOffline) throw new Error('Δεν είναι διαθέσιμη η εισαγωγή.')
     const listId = selectedList.id
     const known = new Set(tasks.map(getSheetRowKey))
     const freshRows = rows.filter((row) => {
@@ -6068,6 +6073,16 @@ async function handleToggleCompleted(task) {
 
   const scrollSnapshot = getTaskScrollSnapshot(task.id)
   const newCompleted = !oldTaskSnapshot.completed
+  const sheetList = lists.find((list) => String(list.id) === String(oldTaskSnapshot.list_id))
+  const sheetRoute = getSheetCompletionRoute(oldTaskSnapshot, lists)
+  if (!sheetRoute && sheetList?.sheet_role === 'completed') {
+    window.alert('Δεν βρέθηκε η αρχική λίστα αυτής της γραμμής. Ανανεώστε τις λίστες και δοκιμάστε ξανά.')
+    return
+  }
+  if (!sheetRoute && RETURN_SHEET_ROLES.includes(sheetList?.sheet_role) && newCompleted) {
+    window.alert('Η λίστα ολοκληρωμένων δεν είναι διαθέσιμη. Ανανεώστε τις λίστες και δοκιμάστε ξανά.')
+    return
+  }
 
   if (newCompleted) {
     playTaskCompleteSound?.()
@@ -6077,6 +6092,76 @@ async function handleToggleCompleted(task) {
   const now = new Date().toISOString()
   const currentElapsedSeconds = getTaskTimerSeconds(oldTaskSnapshot)
   const nextTimerStartedAt = newCompleted ? null : now
+
+  if (sheetRoute) {
+    const targetPosition = Math.max(0, ...allTasks
+      .filter((item) => String(item.list_id) === String(sheetRoute.targetListId))
+      .map((item) => Number(item.position) || 0)) + 1
+    const movedTask = {
+      ...oldTaskSnapshot,
+      list_id: sheetRoute.targetListId,
+      sheet_origin_list_id: sheetRoute.originListId,
+      position: targetPosition,
+      completed: sheetRoute.completed,
+      timer_elapsed_seconds: currentElapsedSeconds,
+      timer_started_at: nextTimerStartedAt,
+      updated_at: now,
+      updated_by: session?.user?.id || null,
+    }
+
+    invalidateTaskViews()
+    markTaskMutation(task.id)
+    setTasks((prev) => sortTasks(
+      [...prev.filter((item) => item.id !== task.id),
+        ...(String(selectedListRef.current?.id) === String(movedTask.list_id) ? [movedTask] : [])],
+      currentSortModeRef.current, currentSortDirectionRef.current
+    ))
+    setAllTasks((prev) => prev.map((item) => item.id === task.id ? movedTask : item))
+    markSaving()
+
+    const { data, error } = await supabase.from('tasks').update({
+      list_id: sheetRoute.targetListId,
+      sheet_origin_list_id: sheetRoute.originListId,
+      position: targetPosition,
+      completed: sheetRoute.completed,
+      timer_elapsed_seconds: currentElapsedSeconds,
+      timer_started_at: nextTimerStartedAt,
+      updated_at: now,
+      updated_by: session?.user?.id || null,
+    }).eq('id', task.id).select('*').single()
+
+    if (error) {
+      console.error('Σφάλμα μεταφοράς ολοκληρωμένης γραμμής:', error)
+      clearTaskMutation(task.id)
+      setTasks((prev) => sortTasks(
+        [...prev.filter((item) => item.id !== task.id),
+          ...(String(selectedListRef.current?.id) === String(oldTaskSnapshot.list_id) ? [oldTaskSnapshot] : [])],
+        currentSortModeRef.current, currentSortDirectionRef.current
+      ))
+      setAllTasks((prev) => prev.map((item) => item.id === task.id ? oldTaskSnapshot : item))
+      setSyncStatus('error')
+      window.alert('Η μεταφορά δεν αποθηκεύτηκε. Δοκίμασε ξανά.')
+      return
+    }
+
+    recordTaskChangeForPendingFetch({ eventType: 'UPDATE', old: oldTaskSnapshot, new: data })
+    setTasks((prev) => sortTasks(
+      [...prev.filter((item) => item.id !== task.id),
+        ...(String(selectedListRef.current?.id) === String(data.list_id) ? [data] : [])],
+      currentSortModeRef.current, currentSortDirectionRef.current
+    ))
+    setAllTasks((prev) => prev.map((item) => item.id === task.id ? data : item))
+    setSelectedTasks((prev) => prev.filter((id) => id !== task.id))
+    if (activeTaskRef.current?.id === task.id) {
+      setActiveTask(null)
+      setTaskNotes([])
+      setEditingTaskTitle(false)
+      setEditingNoteId(null)
+      setEditingNoteValue('')
+    }
+    markSynced()
+    return
+  }
 
   invalidateTaskViews()
   markTaskMutation(task.id)
@@ -6615,6 +6700,19 @@ const { error: firstError } = await supabase
     return
   }
 
+  if (incompleteSelectedTasks.some((task) => RETURN_SHEET_ROLES.includes(
+    lists.find((list) => String(list.id) === String(task.list_id))?.sheet_role
+  ))) {
+    if (activeTask && idsToUpdate.includes(activeTask.id)) {
+      setActiveTask(null)
+      setTaskNotes([])
+    }
+    await Promise.all([
+      fetchAllTasks(false),
+      selectedListRef.current?.id ? fetchTasks(selectedListRef.current.id, false, false) : Promise.resolve(),
+    ])
+  }
+
   setSelectedTasks([])
   setSelectionAnchorId(null)
   closeContextMenu()
@@ -6718,6 +6816,19 @@ const { error: firstError } = await supabase
     setAllTasks(oldAllTasks)
     setSyncStatus('error')
     return
+  }
+
+  if (completedSelectedTasks.some((task) => lists.find(
+    (list) => String(list.id) === String(task.list_id)
+  )?.sheet_role === 'completed')) {
+    if (activeTask && idsToUpdate.includes(activeTask.id)) {
+      setActiveTask(null)
+      setTaskNotes([])
+    }
+    await Promise.all([
+      fetchAllTasks(false),
+      selectedListRef.current?.id ? fetchTasks(selectedListRef.current.id, false, false) : Promise.resolve(),
+    ])
   }
 
   setSelectedTasks([])
@@ -8859,6 +8970,8 @@ style={
     tasks={visibleTasks}
     listId={selectedList.id}
     listName={selectedList.name}
+    completedSources={selectedListDetails?.sheet_role === 'completed' ? lists : null}
+    ownerId={selectedList.owner_user_id}
     contacts={sheetContacts}
     activeTaskId={activeTask?.id}
     isOffline={isOffline}
