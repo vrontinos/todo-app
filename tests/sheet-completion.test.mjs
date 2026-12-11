@@ -39,9 +39,9 @@ test('completed rows retain separate numbering groups irrespective of sort order
 
 test('a return needs both staff names before completion', () => {
   assert.deepEqual(getMissingCompletionStaff({ sheet_contact: '', sheet_completed_by: null }),
-    ['Ποιος μίλησε', 'Ποιος ολοκλήρωσε'])
+    ['Ποιος μίλησε', 'Ποιος παρέλαβε'])
   assert.deepEqual(getMissingCompletionStaff({ sheet_contact: ' ΕΙΡΗΝΗ ', sheet_completed_by: '  ' }),
-    ['Ποιος ολοκλήρωσε'])
+    ['Ποιος παρέλαβε'])
   assert.deepEqual(getMissingCompletionStaff({ sheet_contact: 'ΕΙΡΗΝΗ', sheet_completed_by: 'ΚΩΣΤΑΣ' }), [])
 })
 

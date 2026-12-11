@@ -78,7 +78,7 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
       onSave(task, field, event.target.value || null)
       return
     }
-    const entered = window.prompt('Όνομα νέου υπευθύνου:')
+    const entered = window.prompt(role === 'completion' ? 'Όνομα νέου παραλήπτη:' : 'Όνομα νέου υπευθύνου:')
     if (entered === null) return
     try {
       const name = await onCreate(entered, role)
@@ -244,7 +244,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
         {groups.map((group) => <section className="sheet-group" key={group.key} aria-label={group.title || 'Γραμμές'}>
         {group.title && <h3 className="sheet-group-title">{group.title} <span>{group.tasks.length}</span></h3>}
         <table className="sheet-table">
-          <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ολοκλήρωση</th></tr></thead>
+          <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ενέργειες</th><th scope="col">Ποιος παρέλαβε</th></tr></thead>
           <tbody>
             {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
@@ -255,7 +255,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
                   ? <ContactCell task={task} field={field} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
                   : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
-              <td data-label="Σημειώσεις / Ολοκλήρωση" className="sheet-actions">
+              <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
                 <div className="sheet-action-bar">
                   <button type="button" className="sheet-notes-button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες" aria-label={`Σημειώσεις και φωτογραφίες, γραμμή ${index + 1}${task.notes_count ? `, ${task.notes_count} σημειώσεις` : ''}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 3.5h10l4 4V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M15 3.5V8h4M7.5 12h9M7.5 16h7"/></svg>
@@ -268,10 +268,12 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
                   <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής" aria-label={`Διαγραφή γραμμής ${index + 1}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>
                   </button>
-                  <div className="sheet-finish-controls">
-                    <ContactCell task={task} field="sheet_completed_by" contacts={completionContacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος ολοκλήρωσε, γραμμή ${index + 1}`} role="completion" placeholder="Ολοκλήρωσε…" />
-                    <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
-                  </div>
+                </div>
+              </td>
+              <td data-label="Ποιος παρέλαβε" className="sheet-finish-cell">
+                <div className="sheet-finish-controls">
+                  <ContactCell task={task} field="sheet_completed_by" contacts={completionContacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος παρέλαβε, γραμμή ${index + 1}`} role="completion" />
+                  <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
                 </div>
               </td>
             </tr>)}
