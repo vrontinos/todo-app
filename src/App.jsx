@@ -33,6 +33,7 @@ const TASK_DND_PREFIX = 'task:'
 const TASK_LIST_DROP_PREFIX = 'tasklist:'
 const MOBILE_BREAKPOINT = 1024
 const ADMIN_LOGS_EMAIL = 'eshop@vrontinos.gr'
+const TRASH_SHEET_ROLES = ['returns', 'service', 'completed']
 function isDesktopApp() {
   return (
     isTauri() ||
@@ -1260,6 +1261,7 @@ async function confirmAction(message) {
   const [bulkProgress, setBulkProgress] = useState(null)
   const [bulkDeleteNotice, setBulkDeleteNotice] = useState(null)
   const [trashOpen, setTrashOpen] = useState(false)
+  const [trashList, setTrashList] = useState(null)
   const [trashRows, setTrashRows] = useState([])
   const [trashLoading, setTrashLoading] = useState(false)
   const [trashHasMore, setTrashHasMore] = useState(false)
@@ -2607,6 +2609,7 @@ function handleOffline() {
       setLastEditorEmail('')
       setPendingInvites([])
       setTrashOpen(false)
+      setTrashList(null)
       setTrashRows([])
       setSyncStatus('connecting')
       setLastSyncAt(null)
@@ -5071,18 +5074,6 @@ function reconcileTaskSnapshotsAfterConcurrentChanges() {
 
 markSaving()
 
-const { error: tasksDeleteError } = await supabase
-  .from('tasks')
-  .delete()
-  .eq('list_id', list.id)
-
-if (tasksDeleteError) {
-  console.error('Σφάλμα διαγραφής εργασιών λίστας:', tasksDeleteError)
-  setSyncStatus('error')
-  return
-}
-requestNoteImageCleanup()
-
 const { data, error } = await supabase
   .from('lists')
   .delete()
@@ -5095,6 +5086,7 @@ if (error) {
   setSyncStatus('error')
   return
 }
+requestNoteImageCleanup()
 
 closeContextMenu()
 
@@ -6630,15 +6622,26 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
     if (bulkDeleteInProgressRef.current) return
     if (selectedTasks.length === 0) return
 
-    const label =
-      selectedTasks.length === 1
-        ? 'Να μεταφερθεί η επιλεγμένη εργασία στον Κάδο για 30 ημέρες;'
-        : `Να μεταφερθούν ${selectedTasks.length} επιλεγμένες εργασίες στον Κάδο για 30 ημέρες;`
+    const idsToDelete = [...selectedTasks]
+    const trashCount = idsToDelete.filter((id) => {
+      const task = allTasks.find((item) => String(item.id) === String(id))
+      const list = lists.find((item) => String(item.id) === String(task?.list_id))
+      return TRASH_SHEET_ROLES.includes(list?.sheet_role)
+    }).length
+    const permanentCount = idsToDelete.length - trashCount
+    const label = permanentCount === 0
+      ? (idsToDelete.length === 1
+          ? 'Να μεταφερθεί η επιλεγμένη εργασία στον Κάδο για 30 ημέρες;'
+          : `Να μεταφερθούν ${idsToDelete.length} επιλεγμένες εργασίες στον Κάδο για 30 ημέρες;`)
+      : trashCount === 0
+        ? (idsToDelete.length === 1
+            ? 'Να διαγραφεί οριστικά η επιλεγμένη εργασία;'
+            : `Να διαγραφούν οριστικά ${idsToDelete.length} επιλεγμένες εργασίες;`)
+        : `Να διαγραφούν ${idsToDelete.length} εργασίες; ${trashCount} θα μπουν στον Κάδο και ${permanentCount} θα διαγραφούν οριστικά.`
 
     if (!(await confirmAction(label))) return
     if (bulkDeleteInProgressRef.current) return
 
-    const idsToDelete = [...selectedTasks]
     const selectedIdSet = new Set(idsToDelete.map(String))
     bulkDeleteInProgressRef.current = true
     setBulkDeleteNotice(null)
@@ -6667,6 +6670,7 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
           }
         },
       )
+      if (permanentCount > 0) requestNoteImageCleanup()
       const loadedTasks = await fetchAllTasks(false)
       const currentListId = selectedListRef.current?.id
       const loadedList = currentListId ? await fetchTasks(currentListId, false, false) : []
@@ -6681,10 +6685,15 @@ if (selectedTasks.length > 1 && selectedTaskIdSet.has(task.id)) {
       }
 
       setSelectionAnchorId(null)
-      setBulkDeleteNotice({ type: 'success', text: `Μεταφέρθηκαν ${confirmed} εργασίες στον Κάδο. Μπορείς να τις επαναφέρεις για 30 ημέρες.` })
+      setBulkDeleteNotice({ type: 'success', text: permanentCount === 0
+        ? `Μεταφέρθηκαν ${confirmed} εργασίες στον Κάδο για 30 ημέρες.`
+        : trashCount === 0
+          ? `Διαγράφηκαν ${confirmed} εργασίες.`
+          : `Μεταφέρθηκαν ${trashCount} εργασίες στον Κάδο και διαγράφηκαν οριστικά ${permanentCount}.` })
       markSynced()
     } catch (error) {
       console.error('Σφάλμα μαζικής διαγραφής:', error)
+      if (permanentCount > 0 && error.confirmed > 0) requestNoteImageCleanup()
       const confirmed = error.confirmed || 0
       const currentListId = selectedListRef.current?.id
       const [loadedTasks] = await Promise.all([
@@ -6977,9 +6986,14 @@ const { error: firstError } = await supabase
 
   const { skipConfirm = false } = options
   const task = allTasks.find((t) => t.id === taskId)
+  const taskList = lists.find((list) => String(list.id) === String(task?.list_id))
+  const usesTrash = TRASH_SHEET_ROLES.includes(taskList?.sheet_role)
 
   if (!skipConfirm) {
-    if (!(await confirmAction(`Να μεταφερθεί η εργασία "${task?.title || ''}" στον Κάδο για 30 ημέρες;`))) return
+    const label = usesTrash
+      ? `Να μεταφερθεί η εργασία "${task?.title || ''}" στον Κάδο για 30 ημέρες;`
+      : `Να διαγραφεί οριστικά η εργασία "${task?.title || ''}";`
+    if (!(await confirmAction(label))) return
   }
 
   const oldTasks = [...tasks]
@@ -7012,16 +7026,20 @@ const { error: firstError } = await supabase
     setSyncStatus('error')
     return
   }
+  if (!usesTrash) requestNoteImageCleanup()
   closeContextMenu()
-  setBulkDeleteNotice({ type: 'success', text: 'Η εργασία μεταφέρθηκε στον Κάδο. Μπορείς να την επαναφέρεις για 30 ημέρες.' })
+  setBulkDeleteNotice({ type: 'success', text: usesTrash
+    ? 'Η εργασία μεταφέρθηκε στον Κάδο για 30 ημέρες.'
+    : 'Η εργασία διαγράφηκε.' })
   markSynced()
 }
 
-  async function fetchTrashPage(offset = 0) {
-    if (!session?.user?.id) return
+  async function fetchTrashPage(offset = 0, listId = trashList?.id) {
+    if (!session?.user?.id || !listId) return
     setTrashLoading(true)
     setTrashError('')
-    const { data, error } = await supabase.rpc('list_trashed_tasks', {
+    const { data, error } = await supabase.rpc('list_trashed_tasks_for_list', {
+      p_list_id: listId,
       p_limit: 51,
       p_offset: offset,
     })
@@ -7036,11 +7054,13 @@ const { error: firstError } = await supabase
     setTrashLoading(false)
   }
 
-  function openTrash() {
+  function openTrash(list) {
+    if (!list || !TRASH_SHEET_ROLES.includes(list.sheet_role)) return
+    setTrashList(list)
     setTrashOpen(true)
     setTrashRows([])
     setTrashHasMore(false)
-    fetchTrashPage(0)
+    fetchTrashPage(0, list.id)
   }
 
   async function restoreTaskFromTrash(taskId) {
@@ -7066,7 +7086,7 @@ const { error: firstError } = await supabase
       setTrashError('Η εργασία επανήλθε, αλλά η ανανέωση δεν ολοκληρώθηκε. Ανανέωσε τη σελίδα.')
     } else {
       markSynced()
-      await fetchTrashPage(0)
+      await fetchTrashPage(0, trashList?.id)
     }
     setTrashRestoringId(null)
   }
@@ -8242,7 +8262,7 @@ async function handleDeleteNote(noteId, skipConfirm = false) {
       <div className="trash-backdrop" onClick={() => setTrashOpen(false)}>
         <section className="trash-dialog" role="dialog" aria-modal="true" aria-label="Κάδος εργασιών" onClick={(event) => event.stopPropagation()}>
           <div className="trash-header">
-            <h2>Κάδος εργασιών</h2>
+            <h2>Κάδος: {trashList?.name}</h2>
             <button type="button" className="theme-toggle" aria-label="Κλείσιμο Κάδου" onClick={() => setTrashOpen(false)}>✕</button>
           </div>
           <p className="trash-hint">Οι εργασίες, οι σημειώσεις και οι φωτογραφίες τους επαναφέρονται για 30 ημέρες. Έπειτα διαγράφονται αυτόματα.</p>
@@ -8404,8 +8424,6 @@ async function handleDeleteNote(noteId, skipConfirm = false) {
   >
     {theme === 'light' ? 'Dark' : 'Light'}
   </button>
-
-  <button className="theme-toggle" type="button" onClick={openTrash} title="Πρόσφατα διαγραμμένες εργασίες">Κάδος</button>
 
   {isAdminLogsUser && (
     <button
@@ -9201,6 +9219,8 @@ style={
     onSave={handleSaveSheetField}
     onImport={handleImportSheetRows}
     onExport={handleExportSheetWorkbook}
+    onOpenTrash={TRASH_SHEET_ROLES.includes(selectedListDetails?.sheet_role)
+      ? () => openTrash(selectedListDetails) : null}
     onCreateContact={handleCreateSheetContact}
     onRefreshContacts={() => fetchSheetContacts(selectedList.owner_user_id)}
     onOpen={(task) => handleTaskClick(task, { shiftKey: false, ctrlKey: false, metaKey: false })}
