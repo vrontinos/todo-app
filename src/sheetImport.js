@@ -3,6 +3,7 @@ export const SHEET_FIELDS = [
   ['sheet_customer_code', 'Κωδικός πελάτη'],
   ['sheet_customer_name', 'Ονοματεπώνυμο'],
   ['sheet_contact', 'Ποιος μίλησε'],
+  ['sheet_completed_by', 'Ποιος ολοκλήρωσε'],
   ['sheet_reason', 'Αιτιολογία επιστροφής'],
   ['sheet_action', 'Ενέργεια'],
 ]
@@ -12,6 +13,7 @@ const HEADER_ALIASES = {
   sheet_customer_code: ['κωδικος πελατη', 'κωδικος', 'αριθμος παραγγελιας'],
   sheet_customer_name: ['ονοματεπωνυμο', 'πελατης', 'ονομα πελατη'],
   sheet_contact: ['ποιος μιλησε', 'υπευθυνος', 'εκπροσωπος'],
+  sheet_completed_by: ['ποιος ολοκληρωσε', 'ολοκληρωσε', 'υπευθυνος ολοκληρωσης'],
   sheet_reason: ['αιτιολογια επιστροφης', 'αιτιολογια', 'περιγραφη'],
   sheet_action: ['ενεργεια', 'επιστροφη', 'ενεργεια επιστροφης'],
   sheet_observations: ['παρατηρησεις', 'σχολια'],
@@ -70,7 +72,8 @@ export function buildSheetTitle(row) {
 }
 
 export function getSheetRowKey(row) {
-  return SHEET_FIELDS.map(([field]) => String(row[field] || '').trim().toLocaleLowerCase('el'))
+  return SHEET_FIELDS.filter(([field]) => field !== 'sheet_completed_by')
+    .map(([field]) => String(row[field] || '').trim().toLocaleLowerCase('el'))
     .join('\u001f')
 }
 

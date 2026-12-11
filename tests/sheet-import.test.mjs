@@ -15,12 +15,13 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   assert.equal(parsed.length, 2)
   assert.deepEqual(parsed[0], {
     sheet_date: '2026-12-03', sheet_customer_code: 'R-123', sheet_customer_name: 'Μαρία',
-    sheet_contact: 'Ειρήνη', sheet_reason: 'Λεπτομερής λόγος', sheet_action: 'Επιστροφή',
+    sheet_contact: 'Ειρήνη', sheet_completed_by: null, sheet_reason: 'Λεπτομερής λόγος', sheet_action: 'Επιστροφή',
     sheet_row_color: 'none',
   })
   assert.equal(parsed[1].sheet_row_color, 'green')
   assert.equal(buildSheetTitle(parsed[0]), 'R-123 · Μαρία')
   assert.equal(getSheetRowKey(parsed[0]), getSheetRowKey({ ...parsed[0], sheet_row_color: 'yellow' }))
+  assert.equal(getSheetRowKey(parsed[0]), getSheetRowKey({ ...parsed[0], sheet_completed_by: 'ΚΩΣΤΑΣ' }))
 
   const service = workbook.addWorksheet('Service')
   service.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια'])

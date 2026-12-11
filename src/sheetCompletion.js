@@ -1,5 +1,17 @@
 export const RETURN_SHEET_ROLES = ['returns', 'service']
 
+export function getMissingCompletionStaff(task) {
+  const missing = []
+  if (!String(task.sheet_contact || '').trim()) missing.push('Ποιος μίλησε')
+  if (!String(task.sheet_completed_by || '').trim()) missing.push('Ποιος ολοκλήρωσε')
+  return missing
+}
+
+export function getLocalSheetDate(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0')].join('-')
+}
+
 export function getSheetCompletionRoute(task, lists) {
   const current = lists.find((list) => String(list.id) === String(task.list_id))
   if (!current || current.view_mode !== 'sheet') return null

@@ -38,20 +38,20 @@ function SheetCell({ task, field, label, onSave, disabled }) {
     : <input {...common} type={field === 'sheet_date' ? 'date' : 'text'} />
 }
 
-function ContactCell({ task, contacts, onSave, onCreate, onRefresh, disabled, label }) {
-  const value = task.sheet_contact || ''
+function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label }) {
+  const value = task[field] || ''
   const hasSavedOption = contacts.includes(value)
 
   async function change(event) {
     if (event.target.value !== '__new__') {
-      onSave(task, 'sheet_contact', event.target.value || null)
+      onSave(task, field, event.target.value || null)
       return
     }
     const entered = window.prompt('Όνομα νέου υπευθύνου:')
     if (entered === null) return
     try {
       const name = await onCreate(entered)
-      if (name) onSave(task, 'sheet_contact', name)
+      if (name) onSave(task, field, name)
     } catch (error) {
       window.alert(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
     }
@@ -79,6 +79,10 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
   const [importing, setImporting] = useState(false)
   const [sortMode, setSortMode] = useState(() => savedSortMode(listId))
   const [newRowId, setNewRowId] = useState(null)
+  const [newRowOpen, setNewRowOpen] = useState(false)
+  const [newContact, setNewContact] = useState('')
+  const [creatingRow, setCreatingRow] = useState(false)
+  const [newRowError, setNewRowError] = useState('')
   const rootRef = useRef(null)
   const fileInput = useRef(null)
   const ordered = useMemo(() => sortSheetTasks(tasks, sortMode), [tasks, sortMode])
@@ -97,6 +101,7 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
       return true
     })
   }, [importedRows, existingKeys])
+  const missingImportContacts = newRows.filter((row) => !String(row.sheet_contact || '').trim()).length
 
   useEffect(() => {
     if (newRowId == null || !ordered.some((task) => task.id === newRowId)) return
@@ -109,8 +114,35 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
   }, [newRowId, ordered])
 
   async function addRow() {
-    const id = await onAdd()
-    if (id != null) setNewRowId(id)
+    if (!newContact || creatingRow || isOffline) return
+    setCreatingRow(true)
+    setNewRowError('')
+    try {
+      const id = await onAdd(newContact)
+      if (id != null) {
+        setNewRowId(id)
+        setNewRowOpen(false)
+        setNewContact('')
+      }
+    } catch (error) {
+      setNewRowError(error.message || 'Η γραμμή δεν προστέθηκε.')
+    } finally {
+      setCreatingRow(false)
+    }
+  }
+
+  async function pickNewContact(event) {
+    const value = event.target.value
+    setNewRowError('')
+    if (value !== '__new__') { setNewContact(value); return }
+    const entered = window.prompt('Όνομα νέου υπευθύνου:')
+    if (entered === null) { setNewContact(''); return }
+    try {
+      setNewContact(await onCreateContact(entered))
+    } catch (error) {
+      setNewContact('')
+      setNewRowError(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
+    }
   }
 
   function changeSort(event) {
@@ -162,7 +194,17 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
         {!completedView && <div className="sheet-toolbar-buttons">
           <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
           <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
-          <button type="button" className="sheet-primary" onClick={addRow} disabled={isOffline || importing}>+ Νέα γραμμή</button>
+          <button type="button" className="sheet-primary" onClick={() => { setNewRowOpen(true); setNewRowError('') }} disabled={isOffline || importing || creatingRow}>+ Νέα γραμμή</button>
+        </div>}
+        {newRowOpen && <div className="sheet-new-row-form" role="group" aria-label="Καταχώριση νέας γραμμής">
+          <label>Ποιος μίλησε * <select value={newContact} onChange={pickNewContact} onFocus={onRefreshContacts} disabled={isOffline || creatingRow} aria-label="Ποιος μίλησε για τη νέα γραμμή">
+            <option value="">Επίλεξε όνομα</option>
+            {contacts.map((name) => <option value={name} key={name}>{name}</option>)}
+            <option value="__new__">+ Νέο όνομα…</option>
+          </select></label>
+          <button type="button" onClick={() => { setNewRowOpen(false); setNewContact(''); setNewRowError('') }} disabled={creatingRow}>Άκυρο</button>
+          <button type="button" className="sheet-primary" onClick={addRow} disabled={!newContact || isOffline || creatingRow}>{creatingRow ? 'Καταχώριση...' : 'Καταχώριση γραμμής'}</button>
+          {newRowError && <span className="sheet-error" role="alert">{newRowError}</span>}
         </div>}
       </div>
       {importError && <p className="sheet-error" role="alert">{importError}</p>}
@@ -172,12 +214,13 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
             {workbookSheets.map((sheet, index) => <option key={index} value={index}>{sheet.name} ({sheet.rows.length})</option>)}
           </select></label>
           <span>{newRows.length} νέες γραμμές · {importedRows.length - newRows.length} ίδιες παραλείπονται</span>
+          {missingImportContacts > 0 && <span className="sheet-error" role="alert">{missingImportContacts} γραμμές χωρίς «Ποιος μίλησε». Συμπλήρωσέ τες στο Excel πριν την εισαγωγή.</span>}
           <div className="sheet-preview-samples">
             {newRows.slice(0, 3).map((row, index) => <div key={index}>{row.sheet_date || '—'} · {row.sheet_customer_code || '—'} · {row.sheet_customer_name || '—'}</div>)}
           </div>
           <div className="sheet-toolbar-buttons">
             <button type="button" onClick={() => setWorkbookSheets(null)} disabled={importing}>Άκυρο</button>
-            <button type="button" className="sheet-primary" onClick={confirmImport} disabled={!newRows.length || importing || isOffline}>
+            <button type="button" className="sheet-primary" onClick={confirmImport} disabled={!newRows.length || missingImportContacts > 0 || importing || isOffline}>
               {importing ? 'Εισαγωγή...' : `Προσθήκη ${newRows.length} γραμμών`}
             </button>
           </div>
@@ -192,8 +235,8 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
             {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
               {SHEET_FIELDS.map(([field, label]) => <td data-label={label} key={field} className={`sheet-cell-${field}`}>
-                {field === 'sheet_contact'
-                  ? <ContactCell task={task} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
+                {['sheet_contact', 'sheet_completed_by'].includes(field)
+                  ? <ContactCell task={task} field={field} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
                   : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
               <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
@@ -203,13 +246,13 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
                     <span className="sheet-notes-label">Σημ.</span>
                     {task.notes_count > 0 && <span className="sheet-notes-count">{task.notes_count}</span>}
                   </button>
-                  <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
                   <label className="sheet-color-choice"><span>Χρώμα</span><select value={task.sheet_row_color || 'none'} onChange={(event) => onSave(task, 'sheet_row_color', event.target.value)} disabled={isOffline} aria-label={`Χρώμα, γραμμή ${index + 1}`} title="Χρώμα γραμμής">
                     <option value="none">Χωρίς</option><option value="yellow">Κίτρινο</option><option value="green">Πράσινο</option><option value="dark-green">Σκούρο</option>
                   </select></label>
                   <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής" aria-label={`Διαγραφή γραμμής ${index + 1}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>
                   </button>
+                  <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
                 </div>
               </td>
             </tr>)}

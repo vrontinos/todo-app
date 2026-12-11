@@ -17,7 +17,7 @@ import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermiss
 import SheetTaskTable from './SheetTaskTable'
 import { buildSheetTitle, getSheetRowKey } from './sheetImport'
 import { normalizeSheetContactName } from './sheetSort'
-import { getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
+import { getLocalSheetDate, getMissingCompletionStaff, getSheetCompletionRoute, RETURN_SHEET_ROLES } from './sheetCompletion'
 import './App.css'
 
 import { isTauri } from '@tauri-apps/api/core'
@@ -3412,7 +3412,7 @@ const syncText = useMemo(() => {
     const listMap = new Map(lists.map((list) => [list.id, list.name]))
 
     return sortTasks(
-      allTasks.filter((task) => [task.title, task.sheet_contact, task.sheet_reason, task.sheet_action, task.sheet_observations]
+      allTasks.filter((task) => [task.title, task.sheet_contact, task.sheet_completed_by, task.sheet_reason, task.sheet_action, task.sheet_observations]
         .some((value) => String(value || '').toLowerCase().includes(q))),
       'alpha',
       'asc'
@@ -3455,9 +3455,7 @@ const syncText = useMemo(() => {
   const clickedDetails = target?.closest?.('.details-panel')
   const clickedMainHeader = target?.closest?.('.main-header')
   const clickedAddTaskForm = target?.closest?.('.add-task-form')
-  const clickedInput = ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(
-    target?.tagName
-  )
+  const clickedInput = Boolean(target?.closest?.('input, textarea, select, button'))
 
   if (!clickedTask && !clickedContext && !clickedList && !clickedInput && !clickedDetails) {
     setSelectedTasks([])
@@ -5729,13 +5727,17 @@ await saveTaskPositions(reorderedTasks)
     markSynced()
   }
 
-  async function handleAddSheetRow() {
+  async function handleAddSheetRow(contact) {
     if (!selectedList || !isSheetList || selectedListDetails?.sheet_role === 'completed' || isOffline) return
+    const sheetContact = String(contact || '').trim()
+    if (!sheetContact) throw new Error('Επίλεξε πρώτα ποιος μίλησε.')
     markSaving()
     const now = new Date().toISOString()
     const { data, error } = await supabase.from('tasks').insert({
       list_id: selectedList.id,
       title: 'Νέα γραμμή',
+      sheet_date: getLocalSheetDate(),
+      sheet_contact: sheetContact,
       position: Math.max(0, ...tasks.map((task) => Number(task.position) || 0)) + 1,
       completed: false,
       created_by: session?.user?.id || null,
@@ -5745,8 +5747,7 @@ await saveTaskPositions(reorderedTasks)
     if (error) {
       console.error('Σφάλμα προσθήκης γραμμής:', error)
       setSyncStatus('error')
-      window.alert('Η γραμμή δεν προστέθηκε. Δοκίμασε ξανά.')
-      return
+      throw new Error('Η γραμμή δεν προστέθηκε. Δοκίμασε ξανά.')
     }
     recordTaskChangeForPendingFetch({ eventType: 'INSERT', new: data })
     setTasks((prev) => sortTasks(upsertTaskRows(prev, [data]), currentSortMode, currentSortDirection))
@@ -5757,7 +5758,7 @@ await saveTaskPositions(reorderedTasks)
 
   async function handleSaveSheetField(task, field, value) {
     if (isOffline || !sameListViewMode(task.list_id, selectedList?.id) || !isSheetList) return
-    const allowed = ['sheet_date', 'sheet_customer_code', 'sheet_customer_name', 'sheet_contact', 'sheet_reason', 'sheet_action', 'sheet_row_color']
+    const allowed = ['sheet_date', 'sheet_customer_code', 'sheet_customer_name', 'sheet_contact', 'sheet_completed_by', 'sheet_reason', 'sheet_action', 'sheet_row_color']
     if (!allowed.includes(field)) return
     const oldTask = pendingSheetEditsRef.current.get(task.id) || snapshotTaskEverywhere(task.id)
     if (!oldTask) return
@@ -5808,6 +5809,8 @@ await saveTaskPositions(reorderedTasks)
       return true
     })
     if (!freshRows.length) return
+    const missingContacts = freshRows.filter((row) => !String(row.sheet_contact || '').trim()).length
+    if (missingContacts) throw new Error(`Το Excel περιέχει ${missingContacts} γραμμές χωρίς «Ποιος μίλησε». Συμπλήρωσέ τες πριν την εισαγωγή.`)
     const nextPosition = Math.max(0, ...tasks.map((task) => Number(task.position) || 0)) + 1
     const now = new Date().toISOString()
     markSaving()
@@ -6083,6 +6086,13 @@ async function handleToggleCompleted(task) {
     window.alert('Η λίστα ολοκληρωμένων δεν είναι διαθέσιμη. Ανανεώστε τις λίστες και δοκιμάστε ξανά.')
     return
   }
+  if (sheetRoute && newCompleted) {
+    const missing = getMissingCompletionStaff(oldTaskSnapshot)
+    if (missing.length) {
+      window.alert(`Για να ολοκληρωθεί η επιστροφή, συμπλήρωσε: ${missing.join(' και ')}.`)
+      return
+    }
+  }
 
   if (newCompleted) {
     playTaskCompleteSound?.()
@@ -6124,6 +6134,8 @@ async function handleToggleCompleted(task) {
       sheet_origin_list_id: sheetRoute.originListId,
       position: targetPosition,
       completed: sheetRoute.completed,
+      sheet_contact: oldTaskSnapshot.sheet_contact,
+      sheet_completed_by: oldTaskSnapshot.sheet_completed_by,
       timer_elapsed_seconds: currentElapsedSeconds,
       timer_started_at: nextTimerStartedAt,
       updated_at: now,
@@ -6618,6 +6630,15 @@ async function handleCompleteSelectedTasks() {
 
   if (incompleteSelectedTasks.length === 0) {
     window.alert('Οι επιλεγμένες εργασίες είναι ήδη ολοκληρωμένες.')
+    return
+  }
+
+  const missingReturnStaff = incompleteSelectedTasks.filter((task) =>
+    RETURN_SHEET_ROLES.includes(lists.find((list) => String(list.id) === String(task.list_id))?.sheet_role)
+    && getMissingCompletionStaff(task).length > 0
+  )
+  if (missingReturnStaff.length) {
+    window.alert(`Συμπλήρωσε «Ποιος μίλησε» και «Ποιος ολοκλήρωσε» στις ${missingReturnStaff.length} γραμμές πριν από τη μαζική ολοκλήρωση.`)
     return
   }
 
