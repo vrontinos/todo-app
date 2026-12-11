@@ -14,6 +14,8 @@ import { NOTE_IMAGE_MAX_COUNT, getNoteImagePaths } from './noteImageRules'
 import { createNoteImagesArchive } from './noteImageArchive'
 import { mergeNoteSnapshot, mergeTaskSnapshot, upsertTaskRows } from './realtimeSnapshot'
 import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermissions'
+import SheetTaskTable from './SheetTaskTable'
+import { buildSheetTitle, getSheetRowKey } from './sheetImport'
 import './App.css'
 
 import { isTauri } from '@tauri-apps/api/core'
@@ -1366,11 +1368,14 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const [selectionAnchorId, setSelectionAnchorId] = useState(null)
 
   const [activeTask, setActiveTask] = useState(null)
+  const pendingSheetEditsRef = useRef(new Map())
+  const sheetSaveQueuesRef = useRef(new Map())
   const [editingTaskTitle, setEditingTaskTitle] = useState(false)
   const [editingTaskValue, setEditingTaskValue] = useState('')
   const [importedTitleEditorId, setImportedTitleEditorId] = useState(null)
 
   function canRenameTaskTitle(task) {
+    if (lists.find((list) => String(list.id) === String(task?.list_id))?.view_mode === 'sheet') return false
     return hasTaskTitlePermission(task, session?.user?.id, importedTitleEditorId)
   }
 
@@ -3334,6 +3339,13 @@ const syncText = useMemo(() => {
     return counts
   }, [allTasks])
 
+  const isSheetList = lists.find((list) => String(list.id) === String(selectedList?.id))?.view_mode === 'sheet'
+  function sameListViewMode(sourceListId, targetListId) {
+    const source = lists.find((list) => String(list.id) === String(sourceListId))?.view_mode || 'standard'
+    const target = lists.find((list) => String(list.id) === String(targetListId))?.view_mode || 'standard'
+    return source === target
+  }
+
   const visibleTasks = useMemo(() => {
     const q = taskSearch.trim().toLowerCase()
 
@@ -3348,7 +3360,8 @@ const syncText = useMemo(() => {
     const listMap = new Map(lists.map((list) => [list.id, list.name]))
 
     return sortTasks(
-      allTasks.filter((task) => (task.title || '').toLowerCase().includes(q)),
+      allTasks.filter((task) => [task.title, task.sheet_contact, task.sheet_reason, task.sheet_action, task.sheet_observations]
+        .some((value) => String(value || '').toLowerCase().includes(q))),
       'alpha',
       'asc'
     )
@@ -5442,6 +5455,7 @@ await saveTaskPositions(reorderedTasks)
 
     const task = allTasks.find((t) => t.id === taskId)
     if (!task) return
+    if (!sameListViewMode(task.list_id, targetListId)) return
     if (task.list_id === targetListId) return
 
     const now = new Date().toISOString()
@@ -5501,6 +5515,7 @@ await saveTaskPositions(reorderedTasks)
     if (!taskIds.length) return
 
     const draggedItems = allTasks.filter((task) => taskIds.includes(task.id))
+    if (draggedItems.some((task) => !sameListViewMode(task.list_id, targetListId))) return
     const canDropHere = draggedItems.some((task) => task.list_id !== targetListId)
 
     if (!canDropHere) return
@@ -5660,6 +5675,117 @@ await saveTaskPositions(reorderedTasks)
     setAllTasks((prev) => upsertTaskRows(prev, [data]))
 
     markSynced()
+  }
+
+  async function handleAddSheetRow() {
+    if (!selectedList || !isSheetList || isOffline) return
+    markSaving()
+    const now = new Date().toISOString()
+    const { data, error } = await supabase.from('tasks').insert({
+      list_id: selectedList.id,
+      title: 'Νέα γραμμή',
+      position: Math.max(0, ...tasks.map((task) => Number(task.position) || 0)) + 1,
+      completed: false,
+      created_by: session?.user?.id || null,
+      updated_by: session?.user?.id || null,
+      updated_at: now,
+    }).select().single()
+    if (error) {
+      console.error('Σφάλμα προσθήκης γραμμής:', error)
+      setSyncStatus('error')
+      window.alert('Η γραμμή δεν προστέθηκε. Δοκίμασε ξανά.')
+      return
+    }
+    recordTaskChangeForPendingFetch({ eventType: 'INSERT', new: data })
+    setTasks((prev) => sortTasks(upsertTaskRows(prev, [data]), currentSortMode, currentSortDirection))
+    setAllTasks((prev) => upsertTaskRows(prev, [data]))
+    markSynced()
+  }
+
+  async function handleSaveSheetField(task, field, value) {
+    if (isOffline || !sameListViewMode(task.list_id, selectedList?.id) || !isSheetList) return
+    const allowed = ['sheet_date', 'sheet_customer_code', 'sheet_customer_name', 'sheet_contact', 'sheet_reason', 'sheet_action', 'sheet_observations', 'sheet_row_color']
+    if (!allowed.includes(field)) return
+    const oldTask = pendingSheetEditsRef.current.get(task.id) || snapshotTaskEverywhere(task.id)
+    if (!oldTask) return
+    const patch = { [field]: value, updated_at: new Date().toISOString(), updated_by: session?.user?.id || null }
+    if (['sheet_customer_code', 'sheet_customer_name', 'sheet_reason'].includes(field)) {
+      patch.title = buildSheetTitle({ ...oldTask, ...patch })
+    }
+    invalidateTaskViews()
+    markTaskMutation(task.id)
+    const nextTask = { ...oldTask, ...patch }
+    pendingSheetEditsRef.current.set(task.id, nextTask)
+    replaceTaskEverywhere(task.id, nextTask)
+    markSaving()
+    const previous = sheetSaveQueuesRef.current.get(task.id) || Promise.resolve()
+    const operation = previous.then(async () => {
+      const { error } = await supabase.from('tasks').update(patch).eq('id', task.id)
+      if (error) throw error
+    })
+    sheetSaveQueuesRef.current.set(task.id, operation)
+    try {
+      await operation
+      if (sheetSaveQueuesRef.current.get(task.id) === operation) {
+        sheetSaveQueuesRef.current.delete(task.id)
+        pendingSheetEditsRef.current.delete(task.id)
+        markSynced()
+      }
+    } catch (error) {
+      if (sheetSaveQueuesRef.current.get(task.id) !== operation) return
+      sheetSaveQueuesRef.current.delete(task.id)
+      pendingSheetEditsRef.current.delete(task.id)
+      console.error('Σφάλμα αλλαγής πεδίου γραμμής:', error)
+      clearTaskMutation(task.id)
+      setSyncStatus('error')
+      await fetchTasks(task.list_id, false, false)
+      await fetchAllTasks(false)
+      window.alert('Η αλλαγή δεν αποθηκεύτηκε. Δοκίμασε ξανά.')
+    }
+  }
+
+  async function handleImportSheetRows(rows) {
+    if (!selectedList || !isSheetList || isOffline) throw new Error('Δεν είναι διαθέσιμη η εισαγωγή.')
+    const listId = selectedList.id
+    const known = new Set(tasks.map(getSheetRowKey))
+    const freshRows = rows.filter((row) => {
+      const key = getSheetRowKey(row)
+      if (known.has(key)) return false
+      known.add(key)
+      return true
+    })
+    if (!freshRows.length) return
+    const nextPosition = Math.max(0, ...tasks.map((task) => Number(task.position) || 0)) + 1
+    const now = new Date().toISOString()
+    markSaving()
+    let imported = 0
+    try {
+      for (let start = 0; start < freshRows.length; start += 100) {
+        const batch = freshRows.slice(start, start + 100).map((row, index) => ({
+          ...row,
+          list_id: listId,
+          title: buildSheetTitle(row),
+          position: nextPosition + start + index,
+          completed: false,
+          created_by: session?.user?.id || null,
+          updated_by: session?.user?.id || null,
+          updated_at: now,
+        }))
+        const { data, error } = await supabase.from('tasks').insert(batch).select()
+        if (error) throw error
+        imported += data.length
+        data.forEach((task) => recordTaskChangeForPendingFetch({ eventType: 'INSERT', new: task }))
+        setTasks((prev) => sortTasks(upsertTaskRows(prev, data), currentSortMode, currentSortDirection))
+        setAllTasks((prev) => upsertTaskRows(prev, data))
+      }
+      markSynced()
+    } catch (error) {
+      console.error('Σφάλμα εισαγωγής Excel:', error)
+      setSyncStatus('error')
+      await fetchTasks(listId, false, false)
+      await fetchAllTasks(false)
+      throw new Error(`Η εισαγωγή σταμάτησε μετά από ${imported} γραμμές. Έλεγξε τη λίστα και δοκίμασε ξανά.`)
+    }
   }
 
   async function handleTaskPaste(event) {
@@ -6600,6 +6726,7 @@ const { error: firstError } = await supabase
 
   async function handleMoveTaskToList(task, targetList) {
     if (!task || !targetList || isOffline) return
+    if (!sameListViewMode(task.list_id, targetList.id)) return
     if (task.list_id === targetList.id) {
       closeContextMenu()
       return
@@ -6662,6 +6789,7 @@ const { error: firstError } = await supabase
     const oldTasks = [...tasks]
 
     const movingTasks = allTasks.filter((task) => idsToMove.includes(task.id))
+    if (movingTasks.some((task) => !sameListViewMode(task.list_id, targetList.id))) return
     const hasAnyDifferentList = movingTasks.some((task) => task.list_id !== targetList.id)
 
     if (!hasAnyDifferentList) {
@@ -8325,7 +8453,7 @@ style={
   {selectedList.name}
 </h1>
 
-  {currentSortMode !== 'manual' && (
+  {!isSheetList && currentSortMode !== 'manual' && (
     <button
       type="button"
       className="list-sort-summary"
@@ -8345,7 +8473,7 @@ style={
 
 </div>
 
-{isMobile && (
+{isMobile && !isSheetList && (
   <div className="task-actions-menu-wrap">
     <button
       type="button"
@@ -8381,7 +8509,7 @@ style={
 
         <div className="task-actions-submenu">
           {lists
-            .filter((list) => String(list.id) !== String(selectedList?.id))
+            .filter((list) => String(list.id) !== String(selectedList?.id) && sameListViewMode(selectedList?.id, list.id))
             .map((list) => (
               <button
                 key={list.id}
@@ -8503,7 +8631,7 @@ style={
   </div>
 )}
 
-{isMobileSortMenuOpen && (
+{isMobileSortMenuOpen && !isSheetList && (
   <div
     className="mobile-sort-popup-backdrop"
     onClick={() => setIsMobileSortMenuOpen(false)}
@@ -8562,7 +8690,7 @@ style={
       )}
 
 <div className="main-actions">
-  {!isMobile && (
+  {!isMobile && !isSheetList && (
     <div className="task-actions-menu-wrap desktop-task-actions-menu">
       <button
         type="button"
@@ -8677,6 +8805,19 @@ style={
       </div>
     ))}
   </div>
+) : isSheetList ? (
+  <SheetTaskTable
+    tasks={visibleTasks}
+    listName={selectedList.name}
+    activeTaskId={activeTask?.id}
+    isOffline={isOffline}
+    onAdd={handleAddSheetRow}
+    onSave={handleSaveSheetField}
+    onImport={handleImportSheetRows}
+    onOpen={(task) => handleTaskClick(task, { shiftKey: false, ctrlKey: false, metaKey: false })}
+    onDelete={handleDeleteOneTask}
+    onToggle={handleToggleCompleted}
+  />
 ) : visibleTasks.length === 0 ? (
         <p>
           {taskSearch.trim()
@@ -8747,7 +8888,7 @@ style={
       )}
     </div>
 
-    <div className="add-task-form-bottom">
+    {!isSheetList && <div className="add-task-form-bottom">
       <form className="add-task-form" onSubmit={handleAddTask}>
         <input
           type="text"
@@ -8762,7 +8903,7 @@ style={
            +
         </button>
       </form>
-    </div>
+    </div>}
   </>
 ) : loadingLists ? (
   <div style={{ padding: 16 }}>
@@ -8832,7 +8973,9 @@ style={
     onContextMenu={(e) => e.stopPropagation()}
     onFocus={(e) => autoResizeTextarea(e.target)}
     ref={(el) => { if (el) autoResizeTextarea(el) }}
-    title="Επιλέξτε το κείμενο για αντιγραφή. Αλλαγή τίτλου μόνο από τον χρήστη eshop."
+    title={lists.find((list) => list.id === activeTask.list_id)?.view_mode === 'sheet'
+      ? 'Ο τίτλος ενημερώνεται από τα πεδία της γραμμής.'
+      : 'Επιλέξτε το κείμενο για αντιγραφή. Αλλαγή τίτλου μόνο από τον χρήστη eshop.'}
   />
 ) : !editingTaskTitle ? (
   isMobile ? (
@@ -9105,7 +9248,7 @@ style={
                   onClick={(e) => e.stopPropagation()}
                 >
                   {lists
-                    .filter((list) => list.id !== contextMenu.task.list_id)
+                    .filter((list) => list.id !== contextMenu.task.list_id && sameListViewMode(contextMenu.task.list_id, list.id))
                     .map((list) => (
                       <button
                         key={list.id}
@@ -9171,7 +9314,10 @@ style={
                   style={getFullscreenSubmenuPosition()}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {lists.map((list) => (
+                  {lists.filter((list) => selectedTasks.every((id) => {
+                    const task = allTasks.find((item) => item.id === id)
+                    return task && sameListViewMode(task.list_id, list.id)
+                  })).map((list) => (
                     <button
                       key={list.id}
                       className="context-menu-item submenu-list-item"

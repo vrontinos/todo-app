@@ -1,0 +1,57 @@
+.sheet-view { padding: 8px; color: var(--text); }
+.sheet-toolbar, .sheet-toolbar-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sheet-toolbar { justify-content: space-between; margin-bottom: 8px; }
+.sheet-toolbar button, .sheet-import-preview button, .sheet-actions button {
+  border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel);
+  color: var(--text); padding: 6px 9px; cursor: pointer; font: inherit;
+}
+.sheet-toolbar button:disabled, .sheet-import-preview button:disabled, .sheet-actions button:disabled { opacity: .5; cursor: default; }
+.sheet-toolbar .sheet-primary, .sheet-import-preview .sheet-primary { background: var(--blue); border-color: var(--blue); color: white; }
+.sheet-table-scroll { width: 100%; overflow-x: auto; border: 1px solid var(--border); background: var(--panel); }
+.sheet-table { width: 100%; min-width: 1330px; border-collapse: collapse; table-layout: fixed; }
+.sheet-table th, .sheet-table td { border: 1px solid var(--border); padding: 5px; vertical-align: top; }
+.sheet-table thead th { position: sticky; top: 0; z-index: 1; background: var(--panel-soft); text-align: left; font-size: 12px; }
+.sheet-table th:first-child { width: 38px; }
+.sheet-table th:nth-child(2) { width: 118px; }
+.sheet-table th:nth-child(3) { width: 140px; }
+.sheet-table th:nth-child(4) { width: 180px; }
+.sheet-table th:nth-child(5) { width: 115px; }
+.sheet-table th:nth-child(6) { width: 280px; }
+.sheet-table th:nth-child(7) { width: 280px; }
+.sheet-table th:nth-child(8) { width: 200px; }
+.sheet-table th:last-child { width: 210px; }
+.sheet-number { text-align: center; background: var(--panel-soft); font-weight: 600; }
+.sheet-table input[type='text'], .sheet-table input[type='date'], .sheet-table textarea {
+  display: block; width: 100%; min-width: 0; padding: 3px; border: 1px solid transparent;
+  border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: 1.4;
+}
+.sheet-table textarea { resize: vertical; min-height: 42px; }
+.sheet-table input:focus, .sheet-table textarea:focus { outline: 2px solid var(--blue); background: var(--panel); color: var(--text); }
+.sheet-actions { font-size: 12px; }
+.sheet-actions button { padding: 4px 6px; margin: 0 3px 4px 0; }
+.sheet-actions .sheet-delete { color: var(--red); }
+.sheet-complete { display: block; margin: 4px 0; white-space: nowrap; }
+.sheet-color-choice { display: block; margin: 3px 0; }
+.sheet-color-choice select { max-width: 100%; margin-left: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.sheet-color-yellow { background: #fff3ac; color: #242424; }
+.sheet-color-green { background: #92d050; color: #ad1515; }
+.sheet-color-dark-green { background: #70ad47; color: #ad1515; }
+.sheet-completed { opacity: .72; }
+.sheet-active { outline: 2px solid var(--blue); outline-offset: -2px; }
+.sheet-empty { padding: 18px; margin: 0; }
+.sheet-import-preview { display: grid; gap: 8px; margin-bottom: 10px; padding: 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--panel); }
+.sheet-import-preview select { margin-left: 6px; padding: 5px; max-width: 100%; }
+.sheet-preview-samples { color: var(--text-soft); font-size: 12px; }
+.sheet-error { color: var(--red); margin: 6px 0; }
+
+@media (max-width: 1024px) {
+  .sheet-table-scroll { overflow: visible; border: 0; background: transparent; }
+  .sheet-table, .sheet-table tbody, .sheet-table tr, .sheet-table td, .sheet-table .sheet-number { display: block; width: 100%; min-width: 0; }
+  .sheet-table thead { display: none; }
+  .sheet-table tr { margin: 0 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+  .sheet-table th, .sheet-table td { border-width: 0 0 1px; }
+  .sheet-table .sheet-number { text-align: left; padding: 8px; }
+  .sheet-table td::before { content: attr(data-label); display: block; color: var(--text-soft); font-size: 11px; font-weight: 600; margin-bottom: 3px; }
+  .sheet-table .sheet-actions { padding: 8px; }
+  .sheet-complete { display: inline-flex; align-items: center; margin: 0 5px; }
+}
