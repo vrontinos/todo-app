@@ -17,7 +17,8 @@ export function mergeTaskSnapshot(rows, changes, listId = null) {
     if (id == null) continue
 
     const key = String(id)
-    if (payload.eventType === 'DELETE') {
+    if (payload.eventType === 'DELETE' || payload.new?.deleted_at) {
+      if (payload.new && isOlderThanSnapshot(payload.new, byId.get(key))) continue
       byId.delete(key)
       continue
     }
@@ -61,6 +62,9 @@ export function mergeNoteSnapshot(rows, changes) {
 
 export function upsertTaskRows(rows, incoming) {
   const byId = new Map(rows.map((task) => [String(task.id), task]))
-  for (const task of incoming) byId.set(String(task.id), task)
+  for (const task of incoming) {
+    if (task.deleted_at) byId.delete(String(task.id))
+    else byId.set(String(task.id), task)
+  }
   return [...byId.values()]
 }

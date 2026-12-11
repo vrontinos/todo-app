@@ -261,6 +261,63 @@ html, body {
   background: var(--hover);
 }
 
+.trash-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10020;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.trash-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 100%);
+  max-height: min(80vh, 760px);
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.trash-header, .trash-footer, .trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trash-header h2 { margin: 0; font-size: 18px; }
+.trash-hint { color: var(--text-soft); line-height: 1.4; }
+.trash-error { color: var(--red); }
+.trash-list { overflow-y: auto; min-height: 0; }
+.trash-empty { color: var(--text-soft); }
+.trash-row { padding: 12px 0; border-top: 1px solid var(--border); }
+.trash-row-info { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.trash-row-info span { font-size: 12px; color: var(--text-soft); }
+.trash-restore {
+  flex: none;
+  border: 1px solid var(--blue);
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
+  background: var(--blue);
+  color: #fff;
+  cursor: pointer;
+}
+.trash-restore:disabled { opacity: .55; cursor: default; }
+.trash-footer { justify-content: flex-end; padding-top: 12px; }
+
+@media (max-width: 600px) {
+  .trash-dialog { max-height: 85vh; padding: 14px; }
+  .trash-row { align-items: flex-start; }
+  .trash-restore { padding: 7px; }
+}
+
 /* =========================
    SIDEBAR ROW SCALE ALIGNMENT
    Zoom only list names, not sync indicator

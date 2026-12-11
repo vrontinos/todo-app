@@ -73,6 +73,17 @@ test('replaying a task already present in a server snapshot never duplicates it'
   assert.deepEqual(mergeTaskSnapshot(rows, changes), rows)
 })
 
+test('a trash update removes a task from a paginated snapshot and cannot erase a newer restore', () => {
+  const active = { id: 12, list_id: 3, updated_at: '2026-12-11T12:00:00Z' }
+  const trashed = { ...active, deleted_at: '2026-12-11T12:05:00Z', updated_at: '2026-12-11T12:05:00Z' }
+  const changes = new Map([['12', { eventType: 'UPDATE', new: trashed }]])
+  assert.deepEqual(mergeTaskSnapshot([active], changes), [])
+  assert.deepEqual(upsertTaskRows([active], [trashed]), [])
+
+  const restored = { ...active, updated_at: '2026-12-11T12:10:00Z' }
+  assert.deepEqual(mergeTaskSnapshot([restored], changes), [restored])
+})
+
 test('an older live update cannot replace a newer server snapshot', () => {
   const newer = { id: 9, task_id: 3, content: 'Newer', updated_at: '2026-09-29T12:00:00Z' }
   const oldEvent = { eventType: 'UPDATE', new: {
