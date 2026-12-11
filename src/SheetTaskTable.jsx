@@ -190,12 +190,20 @@ export default function SheetTaskTable({ tasks, listId, listName, contacts, acti
                   : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
               <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
-                <button type="button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες">Σημειώσεις{task.notes_count ? ` (${task.notes_count})` : ''}</button>
-                <label className="sheet-complete"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} /> Ολοκληρώθηκε</label>
-                <label className="sheet-color-choice">Χρώμα <select value={task.sheet_row_color || 'none'} onChange={(event) => onSave(task, 'sheet_row_color', event.target.value)} disabled={isOffline}>
-                  <option value="none">Χωρίς</option><option value="yellow">Κίτρινο</option><option value="green">Πράσινο</option><option value="dark-green">Σκούρο πράσινο</option>
-                </select></label>
-                <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής">Διαγραφή</button>
+                <div className="sheet-action-bar">
+                  <button type="button" className="sheet-notes-button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες" aria-label={`Σημειώσεις και φωτογραφίες, γραμμή ${index + 1}${task.notes_count ? `, ${task.notes_count} σημειώσεις` : ''}`}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 3.5h10l4 4V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M15 3.5V8h4M7.5 12h9M7.5 16h7"/></svg>
+                    <span className="sheet-notes-label">Σημ.</span>
+                    {task.notes_count > 0 && <span className="sheet-notes-count">{task.notes_count}</span>}
+                  </button>
+                  <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
+                  <label className="sheet-color-choice"><span>Χρώμα</span><select value={task.sheet_row_color || 'none'} onChange={(event) => onSave(task, 'sheet_row_color', event.target.value)} disabled={isOffline} aria-label={`Χρώμα, γραμμή ${index + 1}`} title="Χρώμα γραμμής">
+                    <option value="none">Χωρίς</option><option value="yellow">Κίτρινο</option><option value="green">Πράσινο</option><option value="dark-green">Σκούρο</option>
+                  </select></label>
+                  <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής" aria-label={`Διαγραφή γραμμής ${index + 1}`}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>
+                  </button>
+                </div>
               </td>
             </tr>)}
           </tbody>
