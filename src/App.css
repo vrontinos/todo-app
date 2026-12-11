@@ -1170,6 +1170,7 @@ background: rgba(34, 197, 94, 0.18);
 }
 
 .note-image-attach:focus-within,
+.note-image-download-all:focus-visible,
 .note-image-thumbnail:focus-visible,
 .note-image-lightbox-close:focus-visible {
   outline: 2px solid var(--blue);
@@ -1184,6 +1185,17 @@ background: rgba(34, 197, 94, 0.18);
 }
 
 .note-image-attach-existing { padding: 4px 7px; }
+.note-image-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.note-image-download-all {
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 12px;
+}
+.note-image-download-all:disabled { opacity: .5; cursor: default; }
 .note-item-has-images { flex-wrap: wrap; }
 .note-item-has-images > .note-image-gallery { flex: 1 1 100%; margin-left: 26px; }
 .note-image-gallery {

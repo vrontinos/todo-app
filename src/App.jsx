@@ -1,5 +1,5 @@
 import { save } from '@tauri-apps/plugin-dialog'
-import { writeTextFile } from '@tauri-apps/plugin-fs'
+import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 import { enable } from '@tauri-apps/plugin-autostart'
 import logo from './assets/logo.png'
 import taskCompleteSoundFile from './assets/sounds/task-complete.mp3'
@@ -11,6 +11,7 @@ import { supabase } from './supabaseClient'
 import { deleteTasksInBatches } from './deleteTasksInBatches'
 import { NOTE_IMAGE_BUCKET, uploadNoteImage, prepareNoteImage, removeAbandonedNoteImage, requestNoteImageCleanup } from './noteImages'
 import { NOTE_IMAGE_MAX_COUNT, getNoteImagePaths } from './noteImageRules'
+import { createNoteImagesArchive } from './noteImageArchive'
 import { mergeNoteSnapshot, mergeTaskSnapshot, upsertTaskRows } from './realtimeSnapshot'
 import { canRenameTaskTitle as hasTaskTitlePermission } from './taskTitlePermissions'
 import './App.css'
@@ -613,8 +614,10 @@ function SwipeableNoteItem({
   onDeleteSwipe,
   onAttachImage,
   onRemoveImage,
+  onDownloadAllImages,
   onOpenImage,
   imageUploading,
+  imageDownloading,
 }) {
   const [swipeOffset, setSwipeOffset] = useState(0)
   const [isSwiping, setIsSwiping] = useState(false)
@@ -803,18 +806,24 @@ function SwipeableNoteItem({
               onClick={(event) => { event.stopPropagation(); onRemoveImage(note, path) }}>×</button>}
           </div>)}
         </div>}
-        {!isOffline && <label className="note-image-attach note-image-attach-existing" onClick={(event) => event.stopPropagation()}
-          onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}
-          title="Προσθήκη εικόνων">
-          <input type="file" accept="image/*,.heic,.heif" multiple
-            disabled={imageUploading || imagePaths.length >= NOTE_IMAGE_MAX_COUNT}
-            onChange={(event) => {
-              const files = Array.from(event.target.files || [])
-              event.target.value = ''
-              if (files.length) onAttachImage(note, files)
-            }} />
-          {imageUploading ? '…' : '📎'}
-        </label>}
+        <div className="note-image-actions" onClick={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()} onTouchMove={(event) => event.stopPropagation()}>
+          {!isOffline && <label className="note-image-attach note-image-attach-existing" title="Προσθήκη εικόνων">
+            <input type="file" accept="image/*,.heic,.heif" multiple
+              disabled={imageUploading || imagePaths.length >= NOTE_IMAGE_MAX_COUNT}
+              onChange={(event) => {
+                const files = Array.from(event.target.files || [])
+                event.target.value = ''
+                if (files.length) onAttachImage(note, files)
+              }} />
+            {imageUploading ? '…' : '📎'}
+          </label>}
+          {imagePaths.length > 0 && <button type="button" className="note-image-download-all"
+            disabled={isOffline || imageDownloading}
+            onClick={() => onDownloadAllImages(note)}>
+            {imageDownloading ? 'Ετοιμασία…' : '⬇ Λήψη όλων'}
+          </button>}
+        </div>
       </div>
     </div>
   )
@@ -1387,6 +1396,8 @@ const [mobileDirection, setMobileDirection] = useState('forward')
   const noteSubmittingRef = useRef(false)
   const [uploadingNoteId, setUploadingNoteId] = useState(null)
   const uploadingNoteIdsRef = useRef(new Set())
+  const [downloadingNoteId, setDownloadingNoteId] = useState(null)
+  const downloadingNoteRef = useRef(false)
   const [openNoteImageUrl, setOpenNoteImageUrl] = useState('')
   const [editingNoteId, setEditingNoteId] = useState(null)
   const [editingNoteValue, setEditingNoteValue] = useState('')
@@ -7257,6 +7268,50 @@ h1{
     }
   }
 
+  async function handleDownloadNoteImages(note) {
+    const paths = getNoteImagePaths(note)
+    if (isOffline || !paths.length || downloadingNoteRef.current) return
+
+    downloadingNoteRef.current = true
+    setDownloadingNoteId(note.id)
+    setNoteImageError('')
+    const fileName = `task-${note.task_id}-note-${note.id}-images.zip`
+    const desktop = isDesktopApp()
+
+    try {
+      const filePath = desktop ? await save({
+        defaultPath: fileName,
+        filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      }) : null
+      if (desktop && !filePath) return
+
+      const archive = await createNoteImagesArchive(paths, async (path) => {
+        const { data, error } = await supabase.storage.from(NOTE_IMAGE_BUCKET).download(path)
+        if (error || !data) throw error || new Error('Δεν βρέθηκε η εικόνα.')
+        return data
+      })
+
+      if (filePath) {
+        await writeFile(filePath, new Uint8Array(await archive.arrayBuffer()))
+      } else {
+        const url = URL.createObjectURL(archive)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      }
+    } catch (error) {
+      console.error('Σφάλμα λήψης εικόνων σημείωσης:', error)
+      setNoteImageError('Δεν κατέβηκαν όλες οι εικόνες. Δοκίμασε ξανά.')
+    } finally {
+      downloadingNoteRef.current = false
+      setDownloadingNoteId(null)
+    }
+  }
+
   async function handleToggleNoteCompleted(note) {
     if (isOffline) return
 
@@ -8983,8 +9038,10 @@ style={
         onDeleteSwipe={handleDeleteNote}
         onAttachImage={handleAttachNoteImage}
         onRemoveImage={handleRemoveNoteImage}
+        onDownloadAllImages={handleDownloadNoteImages}
         onOpenImage={setOpenNoteImageUrl}
         imageUploading={uploadingNoteId === note.id}
+        imageDownloading={downloadingNoteId === note.id}
       />
     ))
   )}
