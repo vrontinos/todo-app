@@ -2,7 +2,38 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { SHEET_FIELDS, getSheetRowKey, readSheetWorkbook } from './sheetImport'
 import { SHEET_SORT_OPTIONS, sortSheetTasks } from './sheetSort'
 import { groupCompletedSheetTasks } from './sheetCompletion'
+import { formatSheetDate, parseSheetDateInput } from './sheetDate'
 import './SheetTaskTable.css'
+
+function SheetDateCell({ task, label, onSave, disabled }) {
+  const value = task.sheet_date || null
+  const [draft, setDraft] = useState(formatSheetDate(value))
+  const cancelled = useRef(false)
+
+  function commit() {
+    if (cancelled.current) { cancelled.current = false; return }
+    try {
+      const next = parseSheetDateInput(draft)
+      setDraft(formatSheetDate(next))
+      if (next !== value) onSave(task, 'sheet_date', next)
+    } catch (error) {
+      window.alert(error.message)
+      setDraft(formatSheetDate(value))
+    }
+  }
+
+  return <input type="text" inputMode="text" value={draft} placeholder="ηη/μμ/εε"
+    disabled={disabled} aria-label={label} onChange={(event) => setDraft(event.target.value)}
+    onBlur={commit} onKeyDown={(event) => {
+      if (event.key === 'Escape') {
+        cancelled.current = true
+        setDraft(formatSheetDate(value))
+        event.currentTarget.blur()
+      } else if (event.key === 'Enter') {
+        event.currentTarget.blur()
+      }
+    }} />
+}
 
 function SheetCell({ task, field, label, onSave, disabled }) {
   const value = task[field] || ''
@@ -11,7 +42,7 @@ function SheetCell({ task, field, label, onSave, disabled }) {
 
   function commit() {
     if (cancelled.current) { cancelled.current = false; return }
-    const next = field === 'sheet_date' ? draft || null : draft.trim() || null
+    const next = draft.trim() || null
     if (next !== (value || null)) onSave(task, field, next)
   }
 
@@ -35,10 +66,10 @@ function SheetCell({ task, field, label, onSave, disabled }) {
   }
   return isLong
     ? <textarea {...common} rows={Math.min(5, Math.max(2, Math.ceil(draft.length / 45)))} />
-    : <input {...common} type={field === 'sheet_date' ? 'date' : 'text'} />
+    : <input {...common} type="text" />
 }
 
-function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label }) {
+function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label, placeholder = 'Επίλεξε όνομα' }) {
   const value = task[field] || ''
   const hasSavedOption = contacts.includes(value)
 
@@ -57,8 +88,8 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
     }
   }
 
-  return <select value={value} onChange={change} onFocus={onRefresh} disabled={disabled} aria-label={label}>
-    <option value="">Επίλεξε όνομα</option>
+  return <select value={value} onChange={change} onFocus={onRefresh} disabled={disabled} aria-label={label} title={label}>
+    <option value="" disabled={task.completed}>{placeholder}</option>
     {value && !hasSavedOption && <option value={value}>{value}</option>}
     {contacts.map((name) => <option value={name} key={name}>{name}</option>)}
     <option value="__new__">+ Νέο όνομα…</option>
@@ -216,7 +247,7 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
           <span>{newRows.length} νέες γραμμές · {importedRows.length - newRows.length} ίδιες παραλείπονται</span>
           {missingImportContacts > 0 && <span className="sheet-error" role="alert">{missingImportContacts} γραμμές χωρίς «Ποιος μίλησε». Συμπλήρωσέ τες στο Excel πριν την εισαγωγή.</span>}
           <div className="sheet-preview-samples">
-            {newRows.slice(0, 3).map((row, index) => <div key={index}>{row.sheet_date || '—'} · {row.sheet_customer_code || '—'} · {row.sheet_customer_name || '—'}</div>)}
+            {newRows.slice(0, 3).map((row, index) => <div key={index}>{formatSheetDate(row.sheet_date) || '—'} · {row.sheet_customer_code || '—'} · {row.sheet_customer_name || '—'}</div>)}
           </div>
           <div className="sheet-toolbar-buttons">
             <button type="button" onClick={() => setWorkbookSheets(null)} disabled={importing}>Άκυρο</button>
@@ -230,16 +261,18 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
         {groups.map((group) => <section className="sheet-group" key={group.key} aria-label={group.title || 'Γραμμές'}>
         {group.title && <h3 className="sheet-group-title">{group.title} <span>{group.tasks.length}</span></h3>}
         <table className="sheet-table">
-          <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ενέργειες</th></tr></thead>
+          <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ολοκλήρωση</th></tr></thead>
           <tbody>
             {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
               {SHEET_FIELDS.map(([field, label]) => <td data-label={label} key={field} className={`sheet-cell-${field}`}>
-                {['sheet_contact', 'sheet_completed_by'].includes(field)
+                {field === 'sheet_date'
+                  ? <SheetDateCell key={task.sheet_date || ''} task={task} label={`Ημερομηνία, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />
+                  : field === 'sheet_contact'
                   ? <ContactCell task={task} field={field} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
                   : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
-              <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
+              <td data-label="Σημειώσεις / Ολοκλήρωση" className="sheet-actions">
                 <div className="sheet-action-bar">
                   <button type="button" className="sheet-notes-button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες" aria-label={`Σημειώσεις και φωτογραφίες, γραμμή ${index + 1}${task.notes_count ? `, ${task.notes_count} σημειώσεις` : ''}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 3.5h10l4 4V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M15 3.5V8h4M7.5 12h9M7.5 16h7"/></svg>
@@ -252,7 +285,10 @@ export default function SheetTaskTable({ tasks, listId, listName, completedSourc
                   <button type="button" className="sheet-delete" onClick={() => onDelete(task.id)} disabled={isOffline} title="Διαγραφή γραμμής" aria-label={`Διαγραφή γραμμής ${index + 1}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6"/></svg>
                   </button>
-                  <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
+                  <div className="sheet-finish-controls">
+                    <ContactCell task={task} field="sheet_completed_by" contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος ολοκλήρωσε, γραμμή ${index + 1}`} placeholder="Ολοκλήρωσε…" />
+                    <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
+                  </div>
                 </div>
               </td>
             </tr>)}

@@ -9,7 +9,7 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
   returns.addRow(['Ημερομηνία Καταχώρισης', 'Κωδικός Πελάτη', 'Ονοματεπώνυμο', 'Ποιος Μίλησε', 'Αιτιολογία Επιστροφής', 'Ενέργεια', 'Παρατηρήσεις'])
   returns.addRow([new Date('2026-12-03T00:00:00Z'), 'R-123', 'Μαρία', 'Ειρήνη', 'Λεπτομερής λόγος', 'Επιστροφή', ''])
   returns.addRow([])
-  returns.addRow([new Date('2026-12-04T00:00:00Z'), 'R-124', 'Νίκος', 'Άννα', 'Άλλος λόγος', '', ''])
+  returns.addRow(['04/12/26', 'R-124', 'Νίκος', 'Άννα', 'Άλλος λόγος', '', ''])
   returns.getRow(4).getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF92D050' } }
   const parsed = parseSheetWorksheet(returns)
   assert.equal(parsed.length, 2)
@@ -19,6 +19,7 @@ test('imports the two Excel header layouts, skipping separator rows and preservi
     sheet_row_color: 'none',
   })
   assert.equal(parsed[1].sheet_row_color, 'green')
+  assert.equal(parsed[1].sheet_date, '2026-12-04')
   assert.equal(buildSheetTitle(parsed[0]), 'R-123 · Μαρία')
   assert.equal(getSheetRowKey(parsed[0]), getSheetRowKey({ ...parsed[0], sheet_row_color: 'yellow' }))
   assert.equal(getSheetRowKey(parsed[0]), getSheetRowKey({ ...parsed[0], sheet_completed_by: 'ΚΩΣΤΑΣ' }))

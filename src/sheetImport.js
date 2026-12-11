@@ -1,9 +1,10 @@
+import { parseSheetDateInput } from './sheetDate.js'
+
 export const SHEET_FIELDS = [
-  ['sheet_date', 'Ημερομηνία'],
+  ['sheet_date', 'Ημ/νία'],
   ['sheet_customer_code', 'Κωδικός πελάτη'],
   ['sheet_customer_name', 'Ονοματεπώνυμο'],
   ['sheet_contact', 'Ποιος μίλησε'],
-  ['sheet_completed_by', 'Ποιος ολοκλήρωσε'],
   ['sheet_reason', 'Αιτιολογία επιστροφής'],
   ['sheet_action', 'Ενέργεια'],
 ]
@@ -45,17 +46,7 @@ function cellDate(cell) {
     const date = new Date(Date.UTC(1899, 11, 30) + Math.round(value * 86400000))
     return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10)
   }
-  const text = cellText(cell)
-  if (!text) return null
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
-  const parts = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/)
-  if (!parts) throw new Error(`Μη αναγνωρίσιμη ημερομηνία: ${text}`)
-  const [, day, month, year] = parts
-  const result = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
-  if (new Date(`${result}T00:00:00Z`).toISOString().slice(0, 10) !== result) {
-    throw new Error(`Μη έγκυρη ημερομηνία: ${text}`)
-  }
-  return result
+  return parseSheetDateInput(cellText(cell))
 }
 
 function rowColor(row) {
@@ -72,8 +63,7 @@ export function buildSheetTitle(row) {
 }
 
 export function getSheetRowKey(row) {
-  return SHEET_FIELDS.filter(([field]) => field !== 'sheet_completed_by')
-    .map(([field]) => String(row[field] || '').trim().toLocaleLowerCase('el'))
+  return SHEET_FIELDS.map(([field]) => String(row[field] || '').trim().toLocaleLowerCase('el'))
     .join('\u001f')
 }
 
@@ -104,7 +94,7 @@ export function parseSheetWorksheet(worksheet) {
     if (columns.sheet_observations && cellText(excelRow.getCell(columns.sheet_observations))) {
       throw new Error(`Στο φύλλο «${worksheet.name}» υπάρχουν Παρατηρήσεις στη γραμμή ${rowNumber}. Μετέφερέ τες στις σημειώσεις πριν την εισαγωγή.`)
     }
-    const row = Object.fromEntries(SHEET_FIELDS.map(([field]) => [field, null]))
+    const row = { ...Object.fromEntries(SHEET_FIELDS.map(([field]) => [field, null])), sheet_completed_by: null }
     for (const [field, column] of Object.entries(columns)) {
       if (field === 'sheet_observations') continue
       row[field] = field === 'sheet_date'
