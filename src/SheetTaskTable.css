@@ -1,6 +1,13 @@
 .sheet-view { padding: 8px; color: var(--text); }
 .sheet-toolbar, .sheet-toolbar-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sheet-toolbar { justify-content: space-between; margin-bottom: 8px; }
+.sheet-toolbar {
+  position: sticky; top: 0; z-index: 5; justify-content: space-between;
+  padding: 8px; margin: -8px -8px 8px; background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.sheet-sort-control { display: flex; align-items: center; gap: 6px; }
+.sheet-sort-control select { min-width: 150px; max-width: 100%; padding: 6px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+.sheet-row-count { color: var(--text-soft); }
 .sheet-toolbar button, .sheet-import-preview button, .sheet-actions button {
   border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel);
   color: var(--text); padding: 6px 9px; cursor: pointer; font: inherit;
@@ -25,6 +32,8 @@
   display: block; width: 100%; min-width: 0; padding: 3px; border: 1px solid transparent;
   border-radius: 4px; background: transparent; color: inherit; font: inherit; line-height: 1.4;
 }
+.sheet-cell-sheet_contact select { width: 100%; min-width: 0; padding: 4px; background: transparent; color: inherit; border: 1px solid var(--border-strong); border-radius: 4px; font: inherit; }
+.sheet-cell-sheet_contact select option { background: var(--panel); color: var(--text); }
 .sheet-table textarea { resize: vertical; min-height: 42px; }
 .sheet-table input:focus, .sheet-table textarea:focus { outline: 2px solid var(--blue); background: var(--panel); color: var(--text); }
 .sheet-actions { font-size: 12px; }
