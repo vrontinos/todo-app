@@ -4424,7 +4424,7 @@ function applyNoteRealtimePayload(payload) {
     })
   }
 
-  if (eventType === 'DELETE' || newRow?.deleted_at) {
+  if (eventType === 'DELETE') {
     setTaskNotes((prev) => prev.filter((n) => n.id !== note.id))
   }
 }
@@ -4463,7 +4463,7 @@ function applyTaskRealtimePayload(payload) {
   const currentSelectedListId = selectedListRef.current?.id ?? null
   const activeEditingNoteId = editingNoteIdRef.current
 
-  if (eventType === 'DELETE') {
+  if (eventType === 'DELETE' || newRow?.deleted_at) {
     setTasks((prev) => prev.filter((t) => t.id !== changedTaskId))
 
     setAllTasks((prev) => prev.filter((t) => t.id !== changedTaskId))

@@ -16,6 +16,8 @@ test('all task deletion paths use a checked tombstone RPC and hide trashed rows'
   assert.doesNotMatch(app, /from\('tasks'\)\.delete\(\)/)
   assert.match(app, /async function fetchAllTasks[\s\S]*\.is\('deleted_at', null\)/)
   assert.match(app, /async function fetchTasks\([\s\S]*\.is\('deleted_at', null\)/)
+  const taskRealtime = app.split('function applyTaskRealtimePayload(payload) {')[1].split('function handleSelectList(')[0]
+  assert.match(taskRealtime, /if \(eventType === 'DELETE' \|\| newRow\?\.deleted_at\)/)
 })
 
 test('trash and restore are scoped to list access and preserve dependent notes until purge', () => {
