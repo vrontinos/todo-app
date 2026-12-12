@@ -56,11 +56,14 @@
 .sheet-color-choice { display: inline-flex; align-items: center; min-width: 0; margin: 0; }
 .sheet-color-choice select { width: 82px; height: 28px; padding: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 4px; font: inherit; }
 .sheet-actions .sheet-delete { min-width: 28px; color: var(--red); }
-.sheet-color-yellow { background: #fff3ac; color: #242424; }
-.sheet-color-green { background: #92d050; color: #ad1515; }
-.sheet-color-dark-green { background: #70ad47; color: #ad1515; }
-.sheet-color-red { background: #ffb3b3; color: #6b0f0f; }
+.sheet-color-yellow { background: #fff3ac; }
+.sheet-color-green { background: #92d050; }
+.sheet-color-dark-green { background: #70ad47; }
+.sheet-color-red { background: #ffb3b3; }
+.sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) { color: #17212f; }
+.sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-number { color: var(--text); }
 .sheet-completed { opacity: .72; }
+.sheet-row.sheet-completed:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) { opacity: 1; }
 .sheet-active { outline: 2px solid var(--blue); outline-offset: -2px; }
 .sheet-empty { padding: 18px; margin: 0; }
 .sheet-import-preview { display: grid; gap: 8px; margin-bottom: 10px; padding: 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--panel); }
@@ -76,6 +79,9 @@
   .sheet-table th, .sheet-table td { border-width: 0 0 1px; }
   .sheet-table .sheet-number { text-align: left; padding: 8px; }
   .sheet-table td::before { content: attr(data-label); display: block; color: var(--text-soft); font-size: 9.9px; font-weight: 600; margin-bottom: 3px; }
+  .sheet-table .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) td::before,
+  .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-color-choice span,
+  .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-complete span { color: #17212f; }
   .sheet-table .sheet-actions { padding: 8px; }
   .sheet-table .sheet-finish-cell { border-left: 0; border-top: 2px solid var(--border-strong); padding: 8px; }
   .sheet-action-bar { flex-wrap: wrap; gap: 8px; }
