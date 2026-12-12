@@ -8827,7 +8827,7 @@ style={
             autoFocus
           />
                 ) : (
-          <div className="main-title-row">
+          <div className={`main-title-row${isSheetList ? ' sheet-title-row' : ''}`}>
   <div className="main-title-text-block">
   <h1
   className="editable-title"

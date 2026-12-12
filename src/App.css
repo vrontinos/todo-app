@@ -3332,6 +3332,10 @@ textarea {
     padding-top: 0;
   }
 
+  .main-title-row.sheet-title-row {
+    grid-template-rows: 32px auto;
+  }
+
   .main-title-text-block {
     grid-area: title;
     width: 100%;
