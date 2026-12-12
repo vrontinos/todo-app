@@ -98,7 +98,7 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
   </select>
 }
 
-export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onExport, onCreateContact, onRefreshContacts }) {
+export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onExport, onOpenTrash, onCreateContact, onRefreshContacts }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
@@ -226,6 +226,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
           <button type="button" onClick={exportExcel} disabled={isOffline || exporting}>
             {exporting ? 'Ετοιμασία Excel…' : 'Εξαγωγή Excel'}
           </button>
+          {onOpenTrash && <button type="button" onClick={onOpenTrash} aria-label={`Κάδος λίστας ${listName}`}>Κάδος</button>}
           {!completedView && <>
             <input ref={fileInput} type="file" accept=".xlsx" onChange={pickExcel} hidden aria-label="Αρχείο Excel" />
             <button type="button" onClick={() => fileInput.current?.click()} disabled={isOffline || importing}>Εισαγωγή Excel</button>
