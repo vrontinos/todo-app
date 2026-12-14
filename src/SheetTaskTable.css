@@ -48,7 +48,18 @@
 .sheet-action-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-height: 28px; margin: 0; padding: 3px 5px; }
 .sheet-action-bar svg { width: 16px; height: 16px; flex: none; }
 .sheet-notes-label, .sheet-complete span, .sheet-color-choice span { display: none; }
-.sheet-notes-count { font-size: 9.9px; font-weight: 600; }
+.sheet-actions .sheet-notes-button.has-notes {
+  position: relative; background: #fbbf24; border-color: #92400e; color: #1f2937; font-weight: 700;
+}
+.sheet-actions .sheet-notes-button.has-notes:hover { background: #f59e0b; }
+.sheet-notes-button.has-notes .sheet-notes-label { color: #1f2937; }
+.sheet-notes-count {
+  position: absolute; top: -7px; right: -5px; display: inline-flex;
+  align-items: center; justify-content: center; min-width: 17px;
+  padding: 1px 4px; border: 1px solid #fbbf24; border-radius: 999px;
+  background: #78350f; color: #fff;
+  font-size: 9.9px; font-weight: 700; line-height: 1.2;
+}
 .sheet-finish-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
 .sheet-finish-controls select { width: 145px; min-width: 0; height: 28px; padding: 2px; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 4px; font: inherit; }
 .sheet-complete { display: inline-flex; align-items: center; margin: 0; cursor: pointer; }
