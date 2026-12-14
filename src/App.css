@@ -3067,6 +3067,29 @@ textarea {
 
   .details-panel-header {
     display: block;
+    padding-right: 38px;
+  }
+
+  .details-panel-header .details-close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    top: 0;
+    right: 0;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--panel-soft);
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .details-panel-header .details-close:hover {
+    background: var(--hover);
+    opacity: 1;
   }
 
   .details-task-title-readonly-web,

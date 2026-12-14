@@ -73,6 +73,7 @@
 .sheet-color-red { background: #ffb3b3; }
 .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) { color: #17212f; }
 .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-number { color: var(--text); }
+.sheet-row.sheet-has-notes, .sheet-row.sheet-has-notes .sheet-number { font-weight: 700; }
 .sheet-completed { opacity: .72; }
 .sheet-row.sheet-completed:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) { opacity: 1; }
 .sheet-active { outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -90,6 +91,7 @@
   .sheet-table th, .sheet-table td { border-width: 0 0 1px; }
   .sheet-table .sheet-number { text-align: left; padding: 8px; }
   .sheet-table td::before { content: attr(data-label); display: block; color: var(--text-soft); font-size: 9.9px; font-weight: 600; margin-bottom: 3px; }
+  .sheet-table .sheet-row.sheet-has-notes td::before { font-weight: 700; }
   .sheet-table .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) td::before,
   .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-color-choice span,
   .sheet-row:is(.sheet-color-yellow, .sheet-color-green, .sheet-color-dark-green, .sheet-color-red) .sheet-complete span { color: #17212f; }
