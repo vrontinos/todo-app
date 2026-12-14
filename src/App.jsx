@@ -9192,7 +9192,7 @@ style={
       </div>
     </div>
 
-    <div className="main-scroll-area">
+    <div className={`main-scroll-area${isSheetList ? ' sheet-main-scroll-area' : ''}`}>
       {loadingTasks ? (
   <div className="task-container">
     {[1, 2].map((item) => (

@@ -703,6 +703,10 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
+.main-scroll-area.sheet-main-scroll-area {
+  overflow-x: auto;
+}
+
 .main.with-details {
   border-right: 1px solid var(--border);
 }

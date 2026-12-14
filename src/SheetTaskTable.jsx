@@ -76,17 +76,29 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
   const hasSavedOption = contacts.includes(value)
 
   async function change(event) {
-    if (event.target.value !== '__new__') {
-      onSave(task, field, event.target.value || null)
+    const select = event.currentTarget
+    const selected = select.value
+    if (selected !== '__new__') {
+      if (selected === value) return
+      if (value && !window.confirm(`Να αλλάξει το «${role === 'completion' ? 'Ποιος παρέλαβε' : 'Ποιος μίλησε'}» από «${value}» σε «${selected || 'Επίλεξε όνομα'}»;`)) {
+        select.value = value
+        return
+      }
+      onSave(task, field, selected || null)
       return
     }
     const entered = window.prompt(role === 'completion' ? 'Όνομα νέου παραλήπτη:' : 'Όνομα νέου υπευθύνου:')
-    if (entered === null) return
+    if (entered === null || !entered.trim()) { select.value = value; return }
+    if (value && entered.trim() !== value && !window.confirm(`Να αλλάξει το «${role === 'completion' ? 'Ποιος παρέλαβε' : 'Ποιος μίλησε'}» από «${value}» σε «${entered.trim()}»;`)) {
+      select.value = value
+      return
+    }
     try {
       const name = await onCreate(entered, role)
       if (name) onSave(task, field, name)
     } catch (error) {
       window.alert(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
+      select.value = value
     }
   }
 
@@ -111,6 +123,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
   const [creatingRow, setCreatingRow] = useState(false)
   const [newRowError, setNewRowError] = useState('')
   const rootRef = useRef(null)
+  const toolbarRef = useRef(null)
   const fileInput = useRef(null)
   const ordered = useMemo(() => sortSheetTasks(tasks), [tasks])
   const completedView = Array.isArray(completedSources)
@@ -129,6 +142,17 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
     })
   }, [importedRows, existingKeys])
   const missingImportContacts = newRows.filter((row) => !String(row.sheet_contact || '').trim()).length
+
+  useEffect(() => {
+    const toolbar = toolbarRef.current
+    const root = rootRef.current
+    if (!toolbar || !root) return
+    const updateHeight = () => root.style.setProperty('--sheet-toolbar-height', `${toolbar.getBoundingClientRect().height}px`)
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(toolbar)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (newRowId == null || !ordered.some((task) => task.id === newRowId)) return
@@ -220,7 +244,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
 
   return (
     <div className="sheet-view" ref={rootRef}>
-      <div className="sheet-toolbar">
+      <div className="sheet-toolbar" ref={toolbarRef}>
         <span className="sheet-row-count">Γραμμές: {ordered.length}</span>
         <div className="sheet-toolbar-buttons">
           <button type="button" onClick={exportExcel} disabled={isOffline || exporting}>
