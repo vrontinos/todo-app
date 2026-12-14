@@ -281,7 +281,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
               </td>)}
               <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
                 <div className="sheet-action-bar">
-                  <button type="button" className="sheet-notes-button" onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες" aria-label={`Σημειώσεις και φωτογραφίες, γραμμή ${index + 1}${task.notes_count ? `, ${task.notes_count} σημειώσεις` : ''}`}>
+                  <button type="button" className={`sheet-notes-button${task.notes_count > 0 ? ' has-notes' : ''}`} onClick={() => onOpen(task)} title="Σημειώσεις και φωτογραφίες" aria-label={`Σημειώσεις και φωτογραφίες, γραμμή ${index + 1}${task.notes_count ? `, ${task.notes_count} σημειώσεις` : ''}`}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 3.5h10l4 4V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M15 3.5V8h4M7.5 12h9M7.5 16h7"/></svg>
                     <span className="sheet-notes-label">Σημ.</span>
                     {task.notes_count > 0 && <span className="sheet-notes-count">{task.notes_count}</span>}
