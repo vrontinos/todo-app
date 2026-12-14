@@ -71,38 +71,49 @@ function SheetCell({ task, field, label, onSave, disabled }) {
     : <input {...common} type="text" />
 }
 
-function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disabled, label, role = 'contact', placeholder = 'Επίλεξε όνομα' }) {
+function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, onConfirm, disabled, label, role = 'contact', placeholder = 'Επίλεξε όνομα' }) {
   const value = task[field] || ''
   const hasSavedOption = contacts.includes(value)
+  const [confirming, setConfirming] = useState(false)
+  const currentValue = useRef(value)
+  currentValue.current = value
 
   async function change(event) {
     const select = event.currentTarget
     const selected = select.value
-    if (selected !== '__new__') {
-      if (selected === value) return
-      if (value && !window.confirm(`Να αλλάξει το «${role === 'completion' ? 'Ποιος παρέλαβε' : 'Ποιος μίλησε'}» από «${value}» σε «${selected || 'Επίλεξε όνομα'}»;`)) {
-        select.value = value
+    select.value = value
+    if (confirming) return
+    let next = selected
+    if (selected === '__new__') {
+      const entered = window.prompt(role === 'completion' ? 'Όνομα νέου παραλήπτη:' : 'Όνομα νέου υπευθύνου:')
+      if (entered === null || !entered.trim()) return
+      next = entered.trim()
+    }
+    if (next === value) return
+    setConfirming(true)
+    try {
+      const fieldName = role === 'completion' ? 'Ποιος παρέλαβε' : 'Ποιος μίλησε'
+      const confirmed = await onConfirm(`Να αλλάξει το «${fieldName}» από «${value || 'χωρίς όνομα'}» σε «${next || 'χωρίς όνομα'}»;`)
+      if (!confirmed) return
+      if (currentValue.current !== value) {
+        window.alert('Το όνομα άλλαξε από άλλον χρήστη. Δοκίμασε ξανά με την τρέχουσα τιμή.')
         return
       }
-      onSave(task, field, selected || null)
-      return
-    }
-    const entered = window.prompt(role === 'completion' ? 'Όνομα νέου παραλήπτη:' : 'Όνομα νέου υπευθύνου:')
-    if (entered === null || !entered.trim()) { select.value = value; return }
-    if (value && entered.trim() !== value && !window.confirm(`Να αλλάξει το «${role === 'completion' ? 'Ποιος παρέλαβε' : 'Ποιος μίλησε'}» από «${value}» σε «${entered.trim()}»;`)) {
-      select.value = value
-      return
-    }
-    try {
-      const name = await onCreate(entered, role)
-      if (name) onSave(task, field, name)
+      if (selected === '__new__') {
+        const name = await onCreate(next, role)
+        if (name) await onSave(task, field, name)
+      } else {
+        await onSave(task, field, next || null)
+      }
     } catch (error) {
       window.alert(error.message || 'Το όνομα δεν αποθηκεύτηκε.')
-      select.value = value
+    } finally {
+      select.value = currentValue.current
+      setConfirming(false)
     }
   }
 
-  return <select value={value} onChange={change} onFocus={onRefresh} disabled={disabled} aria-label={label} title={label}>
+  return <select value={value} onChange={change} onFocus={onRefresh} disabled={disabled || confirming} aria-label={label} title={label}>
     <option value="" disabled={task.completed}>{placeholder}</option>
     {value && !hasSavedOption && <option value={value}>{value}</option>}
     {contacts.map((name) => <option value={name} key={name}>{name}</option>)}
@@ -110,7 +121,7 @@ function ContactCell({ task, field, contacts, onSave, onCreate, onRefresh, disab
   </select>
 }
 
-export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onExport, onOpenTrash, onCreateContact, onRefreshContacts }) {
+export default function SheetTaskTable({ tasks, listName, completedSources, ownerId, contacts, completionContacts, activeTaskId, isOffline, onAdd, onSave, onOpen, onDelete, onToggle, onImport, onExport, onOpenTrash, onCreateContact, onRefreshContacts, onConfirmNameChange }) {
   const [workbookSheets, setWorkbookSheets] = useState(null)
   const [sheetIndex, setSheetIndex] = useState(0)
   const [importError, setImportError] = useState('')
@@ -300,7 +311,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
                 {field === 'sheet_date'
                   ? <SheetDateCell key={task.sheet_date || ''} task={task} label={`Ημερομηνία, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />
                   : field === 'sheet_contact'
-                  ? <ContactCell task={task} field={field} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
+                  ? <ContactCell task={task} field={field} contacts={contacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} onConfirm={onConfirmNameChange} disabled={isOffline} label={`${label}, γραμμή ${index + 1}`} />
                   : <SheetCell key={`${field}:${task[field] || ''}`} task={task} field={field} label={`${label}, γραμμή ${index + 1}`} onSave={onSave} disabled={isOffline} />}
               </td>)}
               <td data-label="Σημειώσεις / Ενέργειες" className="sheet-actions">
@@ -320,7 +331,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
               </td>
               <td data-label="Ποιος παρέλαβε" className="sheet-finish-cell">
                 <div className="sheet-finish-controls">
-                  <ContactCell task={task} field="sheet_completed_by" contacts={completionContacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} disabled={isOffline} label={`Ποιος παρέλαβε, γραμμή ${index + 1}`} role="completion" />
+                  <ContactCell task={task} field="sheet_completed_by" contacts={completionContacts} onSave={onSave} onCreate={onCreateContact} onRefresh={onRefreshContacts} onConfirm={onConfirmNameChange} disabled={isOffline} label={`Ποιος παρέλαβε, γραμμή ${index + 1}`} role="completion" />
                   <label className="sheet-complete" title="Ολοκληρώθηκε"><input type="checkbox" checked={!!task.completed} onChange={() => onToggle(task)} disabled={isOffline} aria-label={`Ολοκληρώθηκε, γραμμή ${index + 1}`} /><span>Ολοκληρώθηκε</span></label>
                 </div>
               </td>

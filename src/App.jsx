@@ -1237,7 +1237,7 @@ const getEventBadgeStyle = (eventType) => {
 function App() {
 
 
-async function confirmAction(message) {
+async function confirmAction(message, { requireNative = false } = {}) {
   try {
     if (window.__TAURI_INTERNALS__) {
       const dialog = await import('@tauri-apps/plugin-dialog')
@@ -1251,6 +1251,10 @@ async function confirmAction(message) {
     }
   } catch (error) {
     console.error('Tauri confirm failed:', error)
+    if (requireNative) {
+      window.alert('Δεν άνοιξε η επιβεβαίωση. Το όνομα δεν άλλαξε. Δοκίμασε ξανά.')
+      return false
+    }
   }
 
   return window.confirm(message)
@@ -9223,6 +9227,7 @@ style={
       ? () => openTrash(selectedListDetails) : null}
     onCreateContact={handleCreateSheetContact}
     onRefreshContacts={() => fetchSheetContacts(selectedList.owner_user_id)}
+    onConfirmNameChange={(message) => confirmAction(message, { requireNative: true })}
     onOpen={(task) => handleTaskClick(task, { shiftKey: false, ctrlKey: false, metaKey: false })}
     onDelete={handleDeleteOneTask}
     onToggle={handleToggleCompleted}
