@@ -9500,6 +9500,25 @@ style={
     title="Κλικ για μετονομασία"
   />
 )}
+{!isMobile && <button
+  type="button"
+  className="details-close"
+  aria-label="Κλείσιμο σημειώσεων"
+  title="Κλείσιμο σημειώσεων"
+  onClick={() => {
+    setActiveTask(null)
+    setTaskNotes([])
+    setNotesLoading(false)
+    setSelectedTasks([])
+    setSelectionAnchorId(null)
+    setSelectedLists([])
+    setListSelectionAnchorId(null)
+    closeContextMenu()
+    setEditingTaskTitle(false)
+    setEditingNoteId(null)
+    setEditingNoteValue('')
+  }}
+>×</button>}
       </div>
 
       <textarea

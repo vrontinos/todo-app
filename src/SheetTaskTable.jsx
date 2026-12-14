@@ -270,7 +270,7 @@ export default function SheetTaskTable({ tasks, listName, completedSources, owne
         <table className="sheet-table">
           <thead><tr><th scope="col">#</th>{SHEET_FIELDS.map(([field, label]) => <th scope="col" key={field}>{label}</th>)}<th scope="col">Σημειώσεις / Ενέργειες</th><th scope="col">Ποιος παρέλαβε</th></tr></thead>
           <tbody>
-            {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
+            {group.tasks.map((task, index) => <tr key={task.id} data-sheet-row-id={task.id} className={`sheet-row sheet-color-${task.sheet_row_color || 'none'} ${task.notes_count > 0 ? 'sheet-has-notes' : ''} ${task.completed ? 'sheet-completed' : ''} ${activeTaskId === task.id ? 'sheet-active' : ''}`}>
               <th scope="row" className="sheet-number">{index + 1}</th>
               {SHEET_FIELDS.map(([field, label]) => <td data-label={label} key={field} className={`sheet-cell-${field}`}>
                 {field === 'sheet_date'
